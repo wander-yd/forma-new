@@ -17,6 +17,10 @@ speed.begin(true); // a dot says nothing: the line keeps the stroke before
 speed.paint(200, [200], 201)(210);
 assert.equal(speed.last()!.delay, 12);
 
+speed.begin(true); // one that turned into a zoom is not counted
+speed.paint(300, [200, 250, 300], 390)(400);
+speed.drop();
+
 speed.begin(false);
 speed.paint(320, [300, 310, 320], 325)(360);
 assert.equal(speed.sum(true)!.strokes, 1);

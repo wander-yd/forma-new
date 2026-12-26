@@ -26,6 +26,8 @@ export const FINGER_SLOP = 4;
 export const SECOND_FINGER = 150;
 /** Fingers do nothing this long (ms) after the pen was last there. */
 export const PALM_REST = 500;
+/** A pen held still over the screen may say nothing: this long (ms) it is taken to be there still, unless it says it left. */
+export const PEN_STILL = 5000;
 /** The bit of `buttons` for the eraser end of a pen. */
 const ERASER = 32;
 
@@ -42,6 +44,8 @@ export class InkHand {
   private readonly movers = new Map<number, Point>();
   /** When the pen was last on the screen or over it. */
   private penAt = -Infinity;
+  /** It is held over the screen, and did not say that it left. */
+  private over = false;
 
   constructor(private readonly ends: HandEnds) {}
 
@@ -78,7 +82,7 @@ export class InkHand {
 
   private finger(e: HandEvent, at: Point): void {
     const s = this.stroke;
-    if (s?.kind === 'pen' || e.t - this.penAt < PALM_REST) { this.palms++; return; }
+    if (s?.kind === 'pen' || e.t - this.penAt < (this.over ? PEN_STILL : PALM_REST)) { this.palms++; return; }
     if (s) {
       // A second finger while one draws is a hand that rests; so soon that it was meant as a zoom, neither draws.
       if (s.kind !== 'touch' || (s.begun && e.t - s.t > SECOND_FINGER)) return;
@@ -97,7 +101,7 @@ export class InkHand {
     const s = this.stroke;
     if (e.kind === 'pen') {
       if (s?.id === e.id) this.penAt = e.t;
-      else { this.pen(e.t); return; } // (held over the screen)
+      else { this.pen(e.t); this.over = true; return; }
     }
     if (s?.id === e.id) {
       s.at = { x: e.x, y: e.y };
@@ -119,8 +123,15 @@ export class InkHand {
     this.ends.zoom(middle(was), middle(at), wide(at) / wide(was));
   }
 
+  /** The pen is gone from over the screen. */
+  leave(e: HandEvent): void {
+    if (e.kind !== 'pen') return;
+    this.penAt = e.t;
+    this.over = false;
+  }
+
   up(e: HandEvent): void {
-    if (e.kind === 'pen') this.penAt = e.t;
+    this.leave(e); // (one that stays over the screen says so with its next move)
     this.movers.delete(e.id);
     const s = this.stroke;
     if (s?.id !== e.id) return;
@@ -131,7 +142,7 @@ export class InkHand {
 
   /** The system took the press away (a palm, a swipe from the edge). */
   cancel(e: HandEvent): void {
-    if (e.kind === 'pen') this.penAt = e.t;
+    this.leave(e);
     this.movers.delete(e.id);
     if (this.stroke?.id === e.id) this.drop();
   }

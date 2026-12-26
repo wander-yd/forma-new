@@ -22,8 +22,11 @@ export interface InkPenHost {
   drawn(points: Point[]): void;
   /** The eraser went from [from] to [to] (content), [radius] wide there. */
   erased(from: Point, to: Point, radius: number): void;
-  /** For measuring: a stroke began; a move of it was painted: when it happened, and when each of its points did. */
-  began?(): void;
+  /** A press began to draw or, with [rubs], to erase. */
+  began?(rubs: boolean): void;
+  /** That press was none (a zoom, a palm): what it erased comes back. */
+  dropped?(rubs: boolean): void;
+  /** For measuring: a move of a stroke was painted: when it happened, and when each of its points did. */
   painted?(at: number, points: readonly number[]): void;
 }
 
@@ -66,7 +69,7 @@ export class InkPen {
       start: (points, eraser) => this.start(points, eraser || h.erasing()),
       more: (points) => this.more(points),
       end: () => this.end(),
-      drop: () => { this.points = []; this.clear(); },
+      drop: () => { this.points = []; this.clear(); h.dropped?.(this.rubs); },
       pan: (dx, dy) => viewport.panBy(dx, dy),
       zoom: (from, to, by) => viewport.pinch(from, to, viewport.scale * by),
     });
@@ -83,6 +86,7 @@ export class InkPen {
     on('pointermove', (e) => this.move(e));
     on('pointerup', (e) => this.hand.up(this.told(e)));
     on('pointercancel', (e) => this.hand.cancel(this.told(e)));
+    on('pointerleave', (e) => this.hand.leave(this.told(e)));
     // Neither the browser (scroll, zoom) nor Obsidian (its side panels open with a swipe) takes a touch from here.
     const keep = (e: TouchEvent): void => { e.stopPropagation(); e.preventDefault(); };
     on('touchstart', keep);
@@ -186,13 +190,11 @@ export class InkPen {
   private move(e: PointerEvent): void {
     const all = e.getCoalescedEvents?.() ?? [], events = all.length ? all : [e];
     this.hand.move(this.told(e), events.map((x) => placeOf(x, this.box)));
-    if (this.hand.drawing !== e.pointerId) return;
-    if (!this.rubs) {
-      const guess = this.fast ? (e.getPredictedEvents?.() ?? []).filter((x) => x.timeStamp - e.timeStamp <= GUESS).map((x) => placeOf(x, this.box)) : [];
-      this.tailTo(this.points, guess);
-      if (this.presenter) {
-        try { this.presenter.updateInkTrailStartPoint(e, { color: this.colour, diameter: Math.max(1, this.thick) }); } catch { this.presenter = null; }
-      }
+    if (this.hand.drawing !== e.pointerId || this.rubs) return;
+    const guess = this.fast ? (e.getPredictedEvents?.() ?? []).filter((x) => x.timeStamp - e.timeStamp <= GUESS).map((x) => placeOf(x, this.box)) : [];
+    this.tailTo(this.points, guess);
+    if (this.presenter) {
+      try { this.presenter.updateInkTrailStartPoint(e, { color: this.colour, diameter: Math.max(1, this.thick) }); } catch { this.presenter = null; }
     }
     this.h.painted?.(e.timeStamp, events.map((x) => x.timeStamp));
   }
@@ -213,7 +215,7 @@ export class InkPen {
     this.clear();
     this.rubs = rubs;
     this.points = [...points];
-    this.h.began?.();
+    this.h.began?.(rubs);
     this.colour = this.h.colour();
     this.brush();
     if (rubs) { this.rub(points[0], points); return; }

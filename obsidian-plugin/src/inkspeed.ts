@@ -35,6 +35,9 @@ export class InkSpeed {
 
   begin(fast: boolean): void { this.all.push({ fast, stroke: { points: [], painted: [], shown: [] } }); }
 
+  /** The stroke that is being drawn was none. */
+  drop(): void { this.all.pop(); }
+
   /** A paint of the stroke that is being drawn: call what it gives when the frame with it is there. */
   paint(at: number, points: readonly number[], now: number): (now: number) => void {
     const s = this.all[this.all.length - 1]?.stroke;

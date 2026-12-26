@@ -238,7 +238,8 @@ export class DrawTryView extends ItemView {
     this.page = new DrawTry({
       root: this.contentEl,
       phone: Platform.isMobile,
-      copyText: (text) => navigator.clipboard.writeText(text),
+      // (The clipboard of the window the tab is in: another one's refuses.)
+      copyText: (text) => (this.contentEl.ownerDocument.defaultView ?? window).navigator.clipboard.writeText(text),
       notice: (message) => { new Notice(message); },
       done: () => this.leaf.detach(),
     });

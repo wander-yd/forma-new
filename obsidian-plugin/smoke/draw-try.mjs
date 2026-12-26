@@ -58,6 +58,9 @@ export async function drawTryChecks({ part, open, same, ok }) {
     await mouse.up();
     same(await strokes(), 1, 'the eraser takes the line it crosses');
     await press('Pen').click();
+    await pen('mousePressed', 700, 480, 33, { button: 'left' });
+    await pen('mouseMoved', 720, 480, 33);
+    await pen('mouseReleased', 720, 480, 0, { button: 'left' });
     await press('Clear').click();
     same(await strokes(), 0, 'Clear');
     await press('Copy numbers').click();
@@ -89,6 +92,20 @@ export async function drawTryChecks({ part, open, same, ok }) {
     ok(Math.abs(scale - 2) < 0.05 && Math.abs(tx + 100) < 6 && Math.abs(ty + 500) < 26, `two fingers zoom about where they are (${tx}, ${ty}, ${scale})`);
     same([await strokes(), await live() > 0], [1, false], 'and leave nothing behind');
 
+    // The eraser was picked, and the press turns into a zoom: the line it had touched comes back.
+    await touch('touchStart', [150, 640]);
+    await touch('touchMove', [170, 640]);
+    await touch('touchEnd');
+    same(await strokes(), 2, 'a second line');
+    await press('Eraser').tap();
+    await touch('touchStart', [160, 620]);
+    await touch('touchMove', [160, 650]);
+    same(await strokes(), 1, 'the eraser takes it at once');
+    await touch('touchStart', [160, 650], [300, 650]);
+    await touch('touchEnd');
+    same(await strokes(), 2, 'and gives it back when a second finger comes');
+    await press('Pen').tap();
+
     const sizes = await page.locator(`${TAB} button`).evaluateAll((all) => all.map((b) => { const r = b.getBoundingClientRect(); return [b.textContent, r.height >= 44 && r.width >= 44 && r.left >= 8 && r.right <= innerWidth - 8]; }));
     same(sizes.filter(([, good]) => !good), [], 'every button is big enough for a finger, and clear of the edges');
     await press('Fast').tap();
@@ -97,7 +114,7 @@ export async function drawTryChecks({ part, open, same, ok }) {
     for (let i = 1; i <= 4; i++) await touch('touchMove', [100, 300 + i * 12]);
     ok(await live() > 50, 'and a finger still draws');
     await touch('touchEnd');
-    same(await strokes(), 2, 'another line');
+    same(await strokes(), 3, 'another line');
     await page.close();
   });
 }

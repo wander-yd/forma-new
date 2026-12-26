@@ -92,10 +92,22 @@ function made() {
   move(e('pen', 9, 60, 60, 1010, { buttons: 0 }));
   hand.down(e('touch', 1, 0, 0, 1200));
   move(e('touch', 1, 30, 0, 1210));
-  assert.deepEqual(said(), []);
+  hand.up(e('touch', 1, 30, 0, 1220));
+  hand.down(e('touch', 2, 0, 0, 2500));
+  move(e('touch', 2, 30, 0, 2510));
+  hand.up(e('touch', 2, 30, 0, 2520));
+  assert.deepEqual(said(), [], 'also when it is held still for a while');
   assert.ok(hand.penSeen);
-  hand.down(e('pen', 9, 0, 0, 1300, { button: 5, buttons: 32 }));
-  hand.up(e('pen', 9, 0, 0, 1310, { button: 5, buttons: 0 }));
+  hand.leave(e('pen', 9, 60, 60, 2600, { buttons: 0 }));
+  hand.down(e('touch', 3, 0, 0, 3000));
+  move(e('touch', 3, 30, 0, 3010));
+  hand.up(e('touch', 3, 30, 0, 3020));
+  hand.down(e('touch', 4, 0, 0, 3200));
+  move(e('touch', 4, 30, 0, 3210));
+  hand.up(e('touch', 4, 30, 0, 3220));
+  assert.deepEqual(said(), ['pan 30,0'], 'half a second after it left, a finger moves the page');
+  hand.down(e('pen', 9, 0, 0, 4300, { button: 5, buttons: 32 }));
+  hand.up(e('pen', 9, 0, 0, 4310, { button: 5, buttons: 0 }));
   assert.deepEqual(said(), ['erase 0,0', 'end'], 'its other end erases');
 }
 { // the system takes a press away

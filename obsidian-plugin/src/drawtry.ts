@@ -34,6 +34,8 @@ export class DrawTry {
   private readonly sheet: SVGGElement;
   private readonly numbers: HTMLElement;
   private readonly strokes = new Map<SVGPathElement, Point[]>();
+  /** What the eraser took in the press that is on. */
+  private readonly rubbed = new Map<SVGPathElement, Point[]>();
   private erasing = false;
   private fast = true;
   private cancelled = 0;
@@ -67,9 +69,14 @@ export class DrawTry {
       colour: () => getComputedStyle(paper).color,
       drawn: (points) => this.keep(points),
       erased: (from, to, radius) => {
-        for (const [el, points] of this.strokes) if (inkTouched(points, from, to, radius + WIDTH / 2)) { el.remove(); this.strokes.delete(el); }
+        for (const [el, points] of this.strokes) if (inkTouched(points, from, to, radius + WIDTH / 2)) { el.remove(); this.strokes.delete(el); this.rubbed.set(el, points); }
       },
-      began: () => { if (!this.erasing) this.speed.begin(this.fast); },
+      began: (rubs) => { this.rubbed.clear(); if (!rubs) this.speed.begin(this.fast); },
+      dropped: (rubs) => {
+        if (!rubs) this.speed.drop();
+        for (const [el, points] of this.rubbed) { this.sheet.appendChild(el); this.strokes.set(el, points); }
+        this.rubbed.clear();
+      },
       painted: (at, points) => this.painted(at, points),
     });
     paper.addEventListener('pointercancel', () => { this.cancelled++; });
@@ -145,7 +152,6 @@ export class DrawTry {
   }
 
   private painted(at: number, points: readonly number[]): void {
-    if (this.erasing) return;
     const { win } = this, shown = this.speed.paint(at, points, win.performance.now());
     // A message sent from the frame's own turn is read once the frame has been handed over.
     win.requestAnimationFrame(() => {
