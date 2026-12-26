@@ -911,6 +911,7 @@ export class MapScreen {
     const here = from ?? this.shell.file()?.path ?? '';
     const book = this.shell.readBook ? bookLink(link, (name) => this.vaultPlatform.links.resolve(name, here)) : null;
     if (book) { this.shell.readBook!(book.path, book.spot ?? undefined); return; }
+    if (this.pdfNotes.readFile(link, here)) return;
     this.vaultPlatform.links.follow(link, here, newTab);
   }
 
