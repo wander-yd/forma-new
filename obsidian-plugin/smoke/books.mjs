@@ -1,0 +1,111 @@
+// Books in a real browser (src/books/, docs/design/read-books.md §6): the unit tests say what the cleaner lets through, this says what
+// a browser makes of it. Every attack of src/books/book.samples.ts is drawn, pressed, pointed at and focused: no code runs, and
+// nothing is asked of the web. The same attacks put in a page as they are do both, so the check is one that can fail.
+import { build } from 'esbuild';
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+
+async function host(out) {
+  await build({ entryPoints: [join(here, 'books.ts')], bundle: true, format: 'iife', target: 'es2020', outfile: join(out, 'books.js'), logLevel: 'warning' });
+  const asked = [];
+  const server = createServer((req, res) => {
+    if (req.url === '/') { res.writeHead(200, { 'content-type': 'text/html' }); res.end('<!doctype html><title>books</title><body><script src="/books.js"></script>'); return; }
+    if (req.url === '/books.js') { res.writeHead(200, { 'content-type': 'text/javascript' }); res.end(readFileSync(join(out, 'books.js'))); return; }
+    if (req.url !== '/favicon.ico') asked.push(req.url);
+    res.writeHead(404); res.end();
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  server.unref();
+  return { url: `http://localhost:${server.address().port}`, asked };
+}
+
+export async function bookChecks({ part, browser, same, ok, phoneOptions, out }) {
+  let hosted;
+  const open = async (mobile) => {
+    hosted ??= await host(out);
+    const page = await browser.newPage(mobile ? phoneOptions() : { viewport: { width: 1000, height: 700 } });
+    const trouble = [], beyond = [];
+    page.on('pageerror', (e) => trouble.push(e.message));
+    page.on('request', (r) => { const u = r.url(); if (!u.startsWith('blob:') && u !== `${hosted.url}/` && u !== `${hosted.url}/books.js` && !u.endsWith('/favicon.ico')) beyond.push(u); });
+    page.on('popup', () => beyond.push('a window'));
+    await page.goto(`${hosted.url}/`);
+    return { page, trouble, beyond };
+  };
+
+  for (const phone of [false, true]) {
+    await part(`books made to do harm (${phone ? 'phone' : 'desktop'})`, async () => {
+      const { page, trouble, beyond } = await open(phone);
+      const got = await page.evaluate(async (web) => {
+        const { draw, poke, attacks, hits, followed } = window.books, all = attacks(web);
+        const app = window.app, title = document.title, tags = new Set(), attrs = new Set(), links = [];
+        for (const [name, html] of Object.entries(all)) {
+          const el = draw(`<p>before</p>${html}<p>after</p>`);
+          await new Promise((r) => { requestAnimationFrame(r); });
+          if (!el.textContent.includes('after')) links.push(`${name}: what follows is gone`);
+          for (const e of el.querySelectorAll('*')) {
+            tags.add(e.localName);
+            for (const a of e.attributes) { attrs.add(a.name); if (a.name === 'src' && !a.value.startsWith('blob:')) links.push(`${name}: ${a.value}`); }
+          }
+          poke(el);
+        }
+        await new Promise((r) => { setTimeout(r, 300); });
+        return { hits, links, tags: [...tags], attrs: [...attrs].sort(), followed: followed.map((l) => ('web' in l ? l.web : l.path)), same: window.app === app && document.title === title && typeof window.hit === 'function' };
+      }, hosted.url);
+      same(got.hits, [], 'no code of a book runs');
+      same(beyond, [], 'nothing is asked of the web, and no window opens');
+      same(hosted.asked, [], '…nor does anything reach the server');
+      same(got.links, [], 'pictures are those of the book');
+      same(got.tags.filter((t) => /script|style|iframe|object|embed|svg|math|link|meta|base|form|input|button|video|audio|template|x-/.test(t)), [], 'none of those elements');
+      same(got.attrs.filter((a) => !['alt', 'colspan', 'data-place', 'dir', 'lang', 'role', 'rowspan', 'src', 'start', 'tabindex', 'type', 'value'].includes(a)), [], 'no other attributes');
+      same([...new Set(got.followed)].sort(), [`${hosted.url}/ping`, 'OPS/c.xhtml'].sort(), 'only the ordinary links tell the reader');
+      ok(got.same, 'names in a book hide nothing of the page');
+      same(trouble, [], 'no errors on the page');
+      await page.close();
+    });
+  }
+
+  await part('books: the same attacks, not cleaned (the check can fail)', async () => {
+    const { page, beyond } = await open(false);
+    const hits = await page.evaluate(async (web) => {
+      const { poke, attacks, hits } = window.books;
+      for (const [name, html] of Object.entries(attacks(web))) {
+        if (['refresh', 'base', 'frame', 'linkScript', 'linkFile', 'linkData', 'form', 'prefetch', 'clobber'].includes(name)) continue; // (these leave the page)
+        const el = document.createElement('div');
+        document.body.append(el);
+        el.append(document.createRange().createContextualFragment(html));
+        poke(el);
+      }
+      await new Promise((r) => { setTimeout(r, 300); });
+      return [...new Set(hits)];
+    }, hosted.url);
+    ok(['script', 'imgError', 'svgLoad', 'custom', 'linkClick'].every((n) => hits.includes(n)), `their code runs (${hits.join(' ')})`);
+    ok(['scriptFile', 'imgWeb', 'styleOwn', 'object'].every((n) => beyond.some((u) => u.endsWith(`/${n}`))), `and they reach the web (${beyond.length})`);
+    hosted.asked.length = 0;
+    await page.close();
+  });
+
+  await part('a book is drawn (phone)', async () => {
+    const { page, trouble } = await open(true);
+    const got = await page.evaluate(async () => {
+      const { draw, followed, ANCHOR } = window.books;
+      const el = draw('<h1 id="t">第一章</h1><p>他把<ruby>額<rt>é</rt></ruby>推開。<a href="#t">回去</a> <a href="https://a.example/">web</a></p><img src="dot.png" alt="a dot"/><img src="gone.png" alt="a map"/><table><tr><td colspan="2">x</td></tr></table>');
+      const img = el.querySelector('img');
+      await img.decode();
+      const [back, web] = el.querySelectorAll('a');
+      back.click();
+      web.focus();
+      web.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      return { text: el.textContent, dot: [img.naturalWidth, img.alt], pictures: el.querySelectorAll('img').length, place: el.querySelector(`[${ANCHOR}="t"]`).localName, ids: el.querySelectorAll('[id]').length, span: el.querySelector('td').colSpan, followed, href: web.hasAttribute('href'), focus: document.activeElement === web };
+    });
+    same(got.text, '第一章他把額é推開。回去 weba mapx', 'its words, and those of a picture that is not there');
+    same([got.dot, got.pictures, got.place, got.ids, got.span], [[1, 'a dot'], 1, 'h1', 0, 2], 'its picture, places and table');
+    same(got.followed, [{ path: 'OPS/c.xhtml', anchor: 't' }, { web: 'https://a.example/' }], 'links are told to the reader, by a press or Enter');
+    same([got.href, got.focus], [false, true], 'and are no addresses of the page');
+    same(trouble, [], 'no errors on the page');
+    await page.close();
+  });
+}

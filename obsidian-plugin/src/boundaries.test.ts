@@ -97,6 +97,9 @@ const rules: Rule[] = [
   // The changes of a space that is edited together (docs/design/edit-together.md): they are worked out from the map alone.
   // Of the code that saves it sees only the snapshots.
   { dir: 'together', noObsidian: true, forbid: [], only: ['together', 'share/copy', 'xmind', 'connectors', 'note/model', 'store/snapshot'] },
+  // Books (docs/design/read-books.md): taken apart and cleaned from their bytes alone, for the plugin, the web version and an app of
+  // our own alike.
+  { dir: 'books', noObsidian: true, forbid: [], only: ['books', 'attach/imagesize'] },
   // The owner's side of sharing: no Obsidian at run time, and not the view.
   { dir: 'sharing', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
   // The joined read of the master map (LV4a, docs/design/master-behind-doors.md §5) is never saved: the code that saves
@@ -142,6 +145,13 @@ for (const f of all.filter((x) => !inDir(x, 'src/attach'))) {
 }
 // PDF.js is called in one file: which version it is, how many PDFs are open and how much memory they take is its business.
 for (const f of all.filter((x) => x !== 'src/attach/pdfpages.ts')) assert.ok(!/\bgetDocument\(/.test(comments(readFileSync(f, 'utf8'))) || f === 'src/core/platform.ts', `${f} opens a PDF: ask attach/pdfpages.ts`);
+
+// A book is a stranger's web page: nothing of it is ever read as a page, or put in one as text that becomes elements. What is
+// drawn is made element by element (books/draw.ts) from the lists in books/clean.ts, and nothing is asked of the web.
+for (const f of under('books')) {
+  const m = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|setHTMLUnsafe|DOMParser|srcdoc|createElementNS|fetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|eval\(|new Function|import\()/.exec(comments(readFileSync(f, 'utf8')));
+  assert.ok(!m || f.endsWith('.samples.ts'), `${f} uses ${m?.[0]}: a book could run code or reach the web through it`);
+}
 
 // ---------------------------------------------------------------- one writer of the shown .md files (EM2)
 

@@ -1,0 +1,141 @@
+// What may come out of a book onto a page (docs/design/read-books.md §6). A book is a stranger's web page, and code in
+// Obsidian on a computer can reach every file, so a chapter is never handed to the browser as it is. What is on the lists
+// here is copied, name by name, into a plain tree; whatever is not on them is not there. draw.ts makes the page from that
+// tree, and from nothing else. So a script, a style, a frame, a form, an event (onclick=) or an address that loads
+// something has no way through, also one nobody thought of.
+
+import { type El, readMarkup, wordsOf } from './markup';
+
+/** Where a link goes: a place in this book ([path] as the zip has it, [anchor] '' for its start), or outside. */
+export type BookLink = { path: string; anchor: string } | { web: string };
+/** [anchor]: the name links call this place by. [picture]: a picture of this book, by its path (an img without it shows its words only). */
+export interface CleanEl { tag: string; attrs: Record<string, string>; anchor?: string; link?: BookLink; picture?: string; kids: Clean[] }
+export type Clean = CleanEl | string;
+
+/** The elements that are copied. */
+export const TAGS: ReadonlySet<string> = new Set(('a abbr aside b bdi bdo blockquote br caption cite code col colgroup dd del dfn div dl dt em figcaption figure '
+  + 'h1 h2 h3 h4 h5 h6 header hr i img ins kbd li mark ol p pre q rb rp rt rtc ruby s samp section small span strong sub sup table tbody td tfoot th thead tr u ul var wbr').split(' '));
+/** The attributes that are copied, and what their value has to look like. Links, pictures and names of places are not attributes here. */
+export const ATTRS: ReadonlyMap<string, RegExp> = new Map([
+  ['alt', /^[^]*$/], ['lang', /^[a-z0-9-]{1,35}$/i], ['dir', /^(?:ltr|rtl|auto)$/], ['colspan', /^[1-9]\d?$/], ['rowspan', /^[1-9]\d?$/],
+  ['start', /^-?\d{1,6}$/], ['value', /^-?\d{1,6}$/], ['reversed', /^$/], ['type', /^[1aAiI]$/],
+]);
+/** The element an attribute belongs to; the others go with any. */
+const OWNER: Record<string, string[]> = { alt: ['img'], colspan: ['td', 'th'], rowspan: ['td', 'th'], start: ['ol'], reversed: ['ol'], type: ['ol'], value: ['li'] };
+/** Not copied, and what is in them neither. */
+const GONE = new Set(('script style template iframe frame frameset noframes applet embed video audio source track canvas map head title meta link base '
+  + 'input select textarea button option optgroup datalist output progress meter dialog annotation annotation-xml').split(' '));
+/** Not copied, but their words are a block of their own. */
+const BLOCK = new Set('address article body center details dir fieldset footer form hgroup html legend main menu nav search summary'.split(' '));
+/** Old names for what is on the list. */
+const NOW: Record<string, string> = { strike: 's', tt: 'code', acronym: 'abbr' };
+/** The longest words for a picture, and the longest address, that are taken. */
+const ALT = 1000, LONG = 4000;
+
+/** What a chapter can point at. */
+export interface BookFiles {
+  /** The path of the chapter itself. */
+  path: string;
+  /** The picture at this path as the zip has it, null when there is none that can be shown. */
+  picture(path: string): string | null;
+  /** The chapter at this path as the zip has it, null when there is none. */
+  chapter(path: string): string | null;
+}
+
+/** [href], written in the file [base], as a path in the zip. */
+export function resolvePath(base: string, href: string): string {
+  let path = href.split(/[?#]/)[0];
+  try { path = decodeURIComponent(path); } catch { /* a % that is only a %: as it is written */ }
+  const parts = path.startsWith('/') ? [] : base.split('/').slice(0, -1);
+  for (const p of path.split('/')) { if (p === '..') parts.pop(); else if (p !== '.' && p !== '') parts.push(p); }
+  return parts.join('/');
+}
+
+/** Where [href] goes, or null: only https, http, mailto, and places in the book. */
+export function linkOf(href: string, files: BookFiles): BookLink | null {
+  if (href.length > LONG) return null;
+  // (A browser reads "java\nscript:" as javascript:, so what it passes over is taken out before looking.)
+  const h = [...href].filter((c) => c > ' ' && c !== '\u007f').join('');
+  if (h === '') return null;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(h)) {
+    let url: URL;
+    try { url = new URL(h); } catch { return null; }
+    return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? { web: url.href } : null;
+  }
+  if (/^[\\/]{2}/.test(h)) return null; // another site, by the protocol of this page
+  const hash = h.indexOf('#'), path = hash === 0 ? files.path : files.chapter(resolvePath(files.path, href.trim()));
+  if (path === null) return null;
+  let anchor = hash < 0 ? '' : h.slice(hash + 1);
+  try { anchor = decodeURIComponent(anchor); } catch { /* as it is written */ }
+  return { path, anchor };
+}
+
+/** The chapter in [text] as a tree that can be drawn: one div, with the language and direction of the whole. */
+export function cleanChapter(text: string, files: BookFiles): CleanEl {
+  const root = readMarkup(text, true);
+  const html = root.kids.find((k): k is El => typeof k !== 'string' && k.tag === 'html') ?? root;
+  const body = html.kids.find((k): k is El => typeof k !== 'string' && k.tag === 'body') ?? html;
+  const out: CleanEl = { tag: 'div', attrs: { ...attrsOf(html, 'div'), ...attrsOf(body, 'div') }, kids: [] };
+  if (body.attrs.get('id')) out.anchor = body.attrs.get('id');
+  copy(body, out.kids, files);
+  return out;
+}
+
+function attrsOf(from: El, tag: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [name, looks] of ATTRS) {
+    if (Object.keys(OWNER).includes(name) && !OWNER[name].includes(tag)) continue;
+    const written = from.attrs.get(name) ?? (name === 'lang' ? from.attrs.get('xml:lang') : undefined);
+    if (written === undefined) continue;
+    const value = name === 'alt' ? written.slice(0, ALT) : name === 'reversed' ? '' : written.trim();
+    if (looks.test(value)) out[name] = value;
+  }
+  return out;
+}
+
+const pictureAt = (href: string | undefined, files: BookFiles): string | null =>
+  href === undefined || /^\s*(?:[a-z][a-z0-9+.-]*:|[\\/]{2})/i.test(href) ? null : files.picture(resolvePath(files.path, href.trim()));
+
+/** Copies what is in [from] to the end of [to]. */
+function copy(from: El, to: Clean[], files: BookFiles): void {
+  for (const k of from.kids) {
+    if (typeof k === 'string') { to.push(k); continue; }
+    if (GONE.has(k.tag)) continue;
+    const anchor = k.attrs.get('id') || (k.tag === 'a' ? k.attrs.get('name') : '') || '';
+    if (k.tag === 'svg' || k.tag === 'image') { drawing(k, anchor, to, files); continue; }
+    const tag = Object.keys(NOW).includes(k.tag) ? NOW[k.tag] : BLOCK.has(k.tag) ? 'div' : k.tag;
+    if (!TAGS.has(tag)) {
+      if (anchor) to.push({ tag: 'span', attrs: {}, anchor, kids: [] });
+      copy(k, to, files);
+      continue;
+    }
+    const el: CleanEl = { tag, attrs: attrsOf(k, tag), kids: [] };
+    if (anchor) el.anchor = anchor;
+    if (tag === 'a') {
+      const link = linkOf(k.attrs.get('href') ?? '', files);
+      if (link) el.link = link; else el.tag = 'span';
+    }
+    if (tag === 'img') {
+      const picture = pictureAt(k.attrs.get('src'), files);
+      if (picture !== null) el.picture = picture;
+    } else copy(k, el.kids, files);
+    to.push(el);
+  }
+}
+
+/** A drawing (svg) is not copied: covers are often a photo in one, and that photo is shown; else the words that say what it is. */
+function drawing(svg: El, anchor: string, to: Clean[], files: BookFiles): void {
+  const photos: string[] = [];
+  let title = svg.attrs.get('aria-label') ?? '';
+  const look = (e: El): void => {
+    const p = e.tag === 'image' ? pictureAt(e.attrs.get('href') ?? e.attrs.get('xlink:href'), files) : null;
+    if (p !== null) photos.push(p);
+    if (e.tag === 'title' && !title) title = wordsOf(e);
+    for (const k of e.kids) if (typeof k !== 'string') look(k);
+  };
+  look(svg);
+  const alt: Record<string, string> = title ? { alt: title.slice(0, ALT) } : {};
+  if (anchor) to.push({ tag: 'span', attrs: {}, anchor, kids: [] });
+  for (const picture of photos) to.push({ tag: 'img', attrs: alt, picture, kids: [] });
+  if (photos.length === 0 && title) to.push({ tag: 'img', attrs: alt, kids: [] });
+}

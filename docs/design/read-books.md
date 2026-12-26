@@ -1,6 +1,6 @@
 # 在 Forma 裡看 EPUB 和 Word
 
-**狀態（2026-12-26）：決定了，全部步驟都有 go，照第 7 節的順序做，E1 開始了。** Andrew 選 Forma 自己做閱讀器（第 8 節）。畫重點原本不做，現在加進來，另外設計，看過才做。EPUB 排第一，Word 第二，PowerPoint 以後再說。
+**狀態（2026-12-26）：決定了，全部步驟都有 go，照第 7 節的順序做。E1（底層）做好了，見第 10 節；下一步 E2。** Andrew 選 Forma 自己做閱讀器（第 8 節）。畫重點原本不做，現在加進來，另外設計，看過才做。EPUB 排第一，Word 第二，PowerPoint 以後再說。
 
 > 倉庫裡的這份是正本。相關：[read-pdf.md](read-pdf.md)（PDF）、[tables-and-excel.md](tables-and-excel.md)（Excel 和 CSV）、[standalone-app.md](standalone-app.md)（以後的 app）、[Reading Log](https://github.com/wander-yd/reading)（記錄讀了多少的插件，和手機的 Reading app 同一個倉庫）。讀的程式：`main` cf995f6（0.5.81）。圖是真的 Forma 畫面、真的排出來的書和 Word 檔，分頁和按鈕是畫的；書和檔案都是編的。
 
@@ -248,8 +248,40 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 
 - 真的 Obsidian、真的手機、真的 Reading app 都沒有試過。
 - 手機上的 Obsidian 能不能把一個 EPUB 直接交給別的 app：只找到 2023 年的論壇帖子說沒有這個選單。Reading app 收得到「打開」，沒看到它收「分享」，所以用分享可能交不過去。交過去以後，它的程式會用內容認出已經有的書，照理不會多出一本（只讀了程式）。
-- Obsidian 不顯示點開頭的資料夾，但插件應該讀得到 `.reading`。推斷的，E1 先試。
+- Obsidian 不顯示點開頭的資料夾，但插件應該讀得到 `.reading`。Forma 已經用同一個方法列出 `.trash` 裡的檔案（`src/obsidian/putback.ts`），所以照理可以；真的 `.reading` 還沒有試。
 - 試的 EPUB 和 Word 檔是自己做的，很乾淨；真的檔案會亂得多。
+
+## 10. E1 做好的（2026-12-26）
+
+畫面上還看不到，也還沒有接進插件。給 E2 – W1 用的東西：
+
+| 檔案（`src/books/`） | 做什麼 |
+|---|---|
+| `epub.ts` | `openBook(bytes, phone)`：書名、作者、章（`chapters`，有路徑、`spine`、字數、標題）、目錄（`toc`，有層次）、封面的路徑、是不是固定版面。`chapter(i)` 給清乾淨的一章，`picture(path)` 給一張圖的內容。開不了會丟 `BookError`，`bookTroubleText` 是那句話 |
+| `draw.ts` | `drawChapter(doc, chapter, { picture, follow })`：把清乾淨的一章變成畫面。圖的網址由閱讀器用 `URL.createObjectURL` 做，用完要自己收；按連結會叫 `follow` |
+| `percent.ts` | `percentAt`、`readTo`（沒有取整數的）、`placeAt`（反過來，從百分比找位置） |
+| `progressfile.ts` | `findReading`、`readProgress`（一本書一串，最新的在前面）、`placeOf`（進度檔說的地方在書的哪裡） |
+| `md5.ts`、`zip.ts`、`markup.ts`、`clean.ts` | MD5；有上限的解壓；讀標籤；准許清單 |
+| `../obsidian/books.ts` | 從 vault 讀，或在電腦上從 vault 外面的資料夾讀。只有讀，沒有寫 |
+
+**安全怎麼做的：** 書從來沒有交給瀏覽器當網頁讀。`markup.ts` 自己把標籤讀成一棵只有名字和字的樹，`clean.ts` 只抄清單上的，`draw.ts` 一個一個元素做出來，做的時候再查一次清單。`src/boundaries.test.ts` 不准 `src/books/` 用 `innerHTML`、`DOMParser`、`fetch` 這類東西。
+
+**試過的：**
+
+- `book.samples.ts` 裡五十多種藏程式碼或連網的寫法，在真的瀏覽器（電腦和手機的樣子）裡畫出來、每個地方都按過：沒有一個跑起來，也沒有連網。同樣的寫法不清理直接放進去，就會跑也會連網，所以這個測試抓得到問題。
+- 書的每三個 byte 改壞一個、半本書、不是書的 zip、有鎖的書、說自己很小的壓縮炸彈：都說得出原因，不會卡住。
+- 專門寫來讓程式卡死的內容（各 100 萬個字）：每種都在 3 秒的上限內。
+- 254 本公開的範例書（IDPF epub3-samples、W3C epub-tests）全部打得開。章、字數、標題和百分比和 Reading Log 自己的程式一樣；不同的只有整頁是一張圖的檔案（它不列，Forma 列，因為要看得到；字數是 0，不影響百分比），和一本作者名字裡有好幾個連續空白的。
+- 打開 11 MB、2,014 個檔案、625 萬字的書約 0.8 秒；MD5 約 0.2 秒（雲端電腦）。
+
+**和計劃不一樣的（都選保守的）：**
+
+1. **SVG 畫的圖不顯示**，只顯示它的說明文字；SVG 裡面包著一張照片的（很多封面是這樣）會顯示那張照片。數學式只留字。
+2. 超過 5 千萬像素的圖不顯示：檔案很小也會吃掉幾百 MB 記憶體。
+3. 解壓上限只算會讀的檔案；字型、聲音、影片、CSS 不讀，也不算。書本身超過 300 MB（手機 100 MB）就不開。
+4. 固定版面的書仍然打得開（`fixed` 是 true），由 E2 決定怎麼說。
+5. 連結沒有放進頁面的 `href`，所以滑過去不會看到網址。E2 要在打開外面的連結前讓人看到要去哪裡。
+6. 沒有拿 Andrew 自己的書試：範例書都很規矩，真的書會亂得多。E2 出來以後用他的書試。
 
 ## 來源
 
