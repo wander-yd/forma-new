@@ -15,7 +15,7 @@ export const MIN_PAGE_WIDTH = 120;
 export const isPdf = (target: string): boolean => fileKind(target) === 'pdf';
 
 /** A height this close to a card's (at that width) is a card. */
-const cardShaped = (w: number, h: number): boolean => Math.abs(h - (w * CARD_SIZE.h) / CARD_SIZE.w) <= 1;
+export const cardShaped = (w: number, h: number): boolean => Math.abs(h - (w * CARD_SIZE.h) / CARD_SIZE.w) <= 1;
 
 /** Does the line [e] show a page of its PDF (not the card)? */
 export function showsPage(e: Embed): boolean {

@@ -37,6 +37,9 @@ export interface SheetFile {
 /** The most of one sheet that is read, counted from A1. */
 export const MAX_ROWS = 5_000, MAX_COLS = 100;
 
+/** The files that can be shown as sheets. An old .xls is one too: it says what to do with it. */
+export const isSheetName = (name: string): boolean => /\.(?:xlsx|xlsm|xls|csv)$/i.test(name);
+
 /** Why a file cannot be shown. */
 export type SheetTrouble = 'damaged' | 'locked' | 'oldxls' | 'toobig' | 'notsheet';
 

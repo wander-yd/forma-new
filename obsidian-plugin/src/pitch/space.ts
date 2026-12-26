@@ -74,6 +74,7 @@ export class PitchedSpace implements PitchSource {
       // (What was read is told to nobody: it was shown, not read.)
       pdfs: host.pdfs && { pages: host.pdfs.pages, read: () => {} },
       books: host.books,
+      sheets: host.sheets,
       daywheel: host.daywheel,
       file: () => space.file,
       menu: () => {},

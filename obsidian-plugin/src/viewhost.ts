@@ -170,7 +170,7 @@ export type Command =
    * A free picture's own items (right-click): open its file in Obsidian, give it its default size again, or make it a note
    * box that holds only it (to-note); and a note box that is only one picture, made a free picture (take-out).
    */
-  | { do: 'file'; key: 'open' | 'reset-size' | 'to-note' | 'take-out' | 'crop' | 'copy-file' | 'show-folder' | 'open-default' | 'share' | 'show-pages' | 'show-card' | 'start-page' | 'show-cover'; id: string }
+  | { do: 'file'; key: 'open' | 'reset-size' | 'to-note' | 'take-out' | 'crop' | 'copy-file' | 'show-folder' | 'open-default' | 'share' | 'show-pages' | 'show-card' | 'start-page' | 'show-cover' | 'show-sheet'; id: string }
   /** A PDF written in note or Node [id] (the [nth] of [file]'s there; screen/pdfnotes.ts). [of]: the note box or title, or the Node's note. */
   | { do: 'pdf-line'; act: 'show-pages' | 'show-card' | 'start-page' | 'open'; id: string; of: 'box' | 'note'; file: string; nth: number }
   /** The paste options chip: paste the same text again another way, or make [mode] the default. */

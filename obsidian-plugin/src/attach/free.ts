@@ -9,6 +9,7 @@ import { type Embed, parseEmbedLine, writeEmbedLine } from '../note/syntax/embed
 import { fileKind } from './embed';
 import { CARD_SIZE, isCard } from './card';
 import { MIN_PAGE_WIDTH, showsPage, showsCover } from './pdfline';
+import { sheetSize, showsSheet } from './sheetline';
 import { isNoteAt } from '../note/model';
 import { FILE_KEY, hasFileKey } from '../filekey';
 import { type Size, storedSize } from './imagesize';
@@ -113,6 +114,8 @@ export function fileBox(e: Embed, natural: Size | null, crop: Crop = NO_CROP): S
   if (isFreeVideo(e.target)) return videoBox(e, natural);
   // A PDF that shows its page (pdfline.ts): its line's size, which keeps the page's shape.
   if (showsPage(e) || showsCover(e)) return { w: Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_PAGE_WIDTH, e.width!)), h: Math.min(MAX_PICTURE_WIDTH, Math.max(1, e.height!)) };
+  // An Excel or CSV file that shows its sheet (sheetline.ts): the frame its line says.
+  if (showsSheet(e)) return sheetSize(e.width!, e.height!);
   // A size written by hand stays within what a card can be drawn at.
   const w = Math.min(MAX_PICTURE_WIDTH, Math.max(MIN_CARD_WIDTH, e.width ?? CARD_SIZE.w));
   if (e.height !== undefined && e.width !== undefined) return { w, h: Math.min(MAX_PICTURE_WIDTH, Math.max(1, e.height)) };

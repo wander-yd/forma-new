@@ -35,6 +35,7 @@ export function lookOnlyShell(shell: ScreenShell): ScreenShell {
     pitch: shell.pitch ? (ask) => shell.pitch!(ask) : undefined,
     // (The app's own, for a Pitch: what a friend was sent has neither.)
     pdfs: shell.staged && shell.pdfs,
+    sheets: shell.staged && shell.sheets,
     daywheel: shell.staged && shell.daywheel,
     index: shell.index,
     file: () => shell.file(),

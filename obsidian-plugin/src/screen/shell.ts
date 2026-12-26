@@ -124,6 +124,8 @@ export interface ScreenShell {
   readonly fileOps?: Pick<Files, 'rename' | 'remove' | 'folders'>;
   /** The pages of PDFs, one for the whole app, and where a page turned is told. Left out: every PDF is a card. */
   readonly pdfs?: PdfService;
+  /** Excel and CSV files can show their sheets. Left out: each is a card. */
+  readonly sheets?: boolean;
   /** Opens the book or Word file at the vault path [path] in Forma's reader, a book at [spot] when a link names one. Left out: a link to one opens as any file. */
   readBook?(path: string, spot?: BookSpot): void;
   /** How far books are read and their covers, one for the whole app. Left out: a book is a card like any file. */

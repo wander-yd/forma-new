@@ -509,6 +509,7 @@ export class WebApp {
       onFront: (f) => { pane.front.add(f); return () => { pane.front.delete(f); }; },
       pageChanged: (open, over) => { if (this.phone) { if (open) this.layers.open(over ?? 'page', () => pane.screen?.closePage()); else this.layers.closed(over ?? 'page'); } },
       memory: this.kept,
+      sheets: true,
       pdfs: { pages: this.pdfPages!, only: !phone, read: () => {} }, // (on a phone Back would leave the page, not the reader: a PDF there is read from its page; what was read is told to other plugins: there are none here)
       ...this.shellFor(pane),
     };

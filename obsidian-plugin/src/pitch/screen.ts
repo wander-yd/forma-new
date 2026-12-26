@@ -37,6 +37,8 @@ export interface PitchHost {
   readonly pdfs?: PdfService;
   /** The covers and percents of books. */
   readonly books?: BookShelf;
+  /** Excel and CSV files show their sheets; left out: cards. */
+  readonly sheets?: boolean;
   readonly daywheel?: DaywheelMaker;
   onRestyle(f: () => void): () => void;
   /** Every key goes to [press], and to nothing else of the app, until what is returned is called. Left out: they are taken from the window. */

@@ -65,6 +65,16 @@ export const NOTE_CSS = `
 /* Where a press on it does not play (being typed in, the hover window): the frame alone. */
 .fn-editor .fn-video .fn-vplay, .fn-preview .fn-video .fn-vplay { display: none; }
 .fn-note.fn-free .fn-card { height: 100%; min-height: 0; pointer-events: none; cursor: default; }
+.fn-sheet { box-sizing: border-box; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); font-family: sans-serif; font-size: 12px; line-height: 1.4; text-align: left; white-space: nowrap; user-select: none; -webkit-user-select: none; pointer-events: none; }
+.fn-sheet-body { flex: 1; min-height: 0; overflow: hidden; }
+.fn-sheet table { table-layout: fixed; border-collapse: collapse; margin: 0; }
+.fn-sheet td { box-sizing: border-box; height: 22px; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: pre; border: 1px solid var(--forma-background-modifier-border-hover, #c2c2ca); vertical-align: middle; }
+.fn-sheet td.fn-sheet-number, .fn-sheet td.fn-sheet-date { text-align: right; }
+.fn-sheet td.fn-sheet-bool, .fn-sheet td.fn-sheet-error { text-align: center; }
+.fn-sheet-words { padding: 4px 8px; white-space: normal; overflow-wrap: anywhere; }
+.fn-sheet-tabs { flex: none; display: flex; overflow: hidden; border-top: 1px solid var(--forma-background-modifier-border, #d8d8de); background: var(--forma-background-secondary, #eeeeee); }
+.fn-sheet-tab { box-sizing: border-box; flex: none; display: flex; align-items: center; justify-content: center; padding: 0 6px; overflow: hidden; white-space: pre; border-right: 1px solid var(--forma-background-modifier-border, #d8d8de); cursor: pointer; pointer-events: auto; }
+.fn-sheet-tab.fn-sheet-on { background: var(--forma-background-primary, #ffffff); font-weight: 600; }
 .fn-note .fn-ic { flex: none; font-size: 22px; line-height: 1; }
 .fn-note .fn-cb { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .fn-note .fn-cn { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
