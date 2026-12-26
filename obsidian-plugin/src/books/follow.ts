@@ -92,6 +92,12 @@ export function whileOpen(chapters: Chapter[], own: OwnPlace | null, here: Place
   return told.has(offer.key) || samePlace(chapters, offer.place, here) ? null : offer;
 }
 
+/** Whether another device read the book to its end since, on the page that is shown [here]: then there is nothing to go to, but it is read. */
+export function finishedThere(chapters: Chapter[], own: OwnPlace | null, here: Place, others: Progress[]): boolean {
+  const newest = others[0];
+  return !!newest?.finished && newest.at > (own?.at ?? -Infinity) && samePlace(chapters, offerOf(chapters, newest).place, here);
+}
+
 /** The percent of [place] as words; '' for a book with nothing to count. */
 export function percentWords(chapters: Chapter[], place: Place): string {
   const p = percentAt(chapters, place);

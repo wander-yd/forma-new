@@ -1,6 +1,6 @@
 // Which place a book opens at (books/follow.ts, docs/design/read-books.md §5). Run with `npm test`.
 import assert from 'node:assert/strict';
-import { type OwnPlace, ago, offerOf, onOpen, ownAt, ownPlace, samePlace, whileOpen } from './follow';
+import { type OwnPlace, ago, finishedThere, offerOf, onOpen, ownAt, ownPlace, samePlace, whileOpen } from './follow';
 import type { Chapter } from './percent';
 import type { Progress } from './progressfile';
 
@@ -44,6 +44,8 @@ assert.equal(whileOpen(chapters, own(2, 0.5, T), { chapter: 1, at: 0.5 }, [phone
 assert.ok(whileOpen(chapters, own(2, 0.5, T), { chapter: 1, at: 0.5 }, [phone(3, 0.75, T + 2 * HOUR)], told), 'a newer place is offered again');
 assert.equal(whileOpen(chapters, own(2, 0.5, T + HOUR), { chapter: 1, at: 0.5 }, [phone(3, 0.25, T)], new Set()), null, 'older than the last page here: nothing');
 assert.equal(whileOpen(chapters, null, { chapter: 2, at: 0.25 }, [phone(3, 0.25, T)], new Set()), null, 'already there: nothing');
+const ended = [phone(3, 0.25, T, { finished: true })], there = { chapter: 2, at: 0.25 };
+assert.deepEqual([finishedThere(chapters, null, there, ended), finishedThere(chapters, own(3, 0.25, T), there, ended), finishedThere(chapters, null, { chapter: 1, at: 0 }, ended), finishedThere(chapters, null, there, [phone(3, 0.25, T)])], [true, false, false, false], 'read to its end there, later, and here is the same page');
 
 // ---------------------------------------------------------------- what is kept, and words
 assert.deepEqual(ownPlace(chapters, ownAt(chapters, { chapter: 2, at: 0.3 }, T)), { chapter: 2, at: 0.3 }, 'the place kept here reads back');

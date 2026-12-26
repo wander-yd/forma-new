@@ -9,7 +9,7 @@ import { ownFile } from '../obsidian/books';
 import { type BookSetup, bookReadings, bookShelf, ownBookProgress } from '../obsidian/booktab';
 import { makeBook, page } from './book.samples';
 import { md5 } from './md5';
-import { type OwnFile, type OwnReading, OwnProgress, computerName, deviceId, isOwnFile, ownFileName, readingOf, withReading } from './ownprogress';
+import { Away, type OwnFile, type OwnReading, OwnProgress, computerName, deviceId, isOwnFile, ownFileName, readingOf, withReading } from './ownprogress';
 import { type Chapter, endsWith, lastChapter } from './percent';
 import { parseProgress } from './progressfile';
 
@@ -210,6 +210,15 @@ void (async () => {
     await own.settled();
     assert.equal(json(text!).books[0].percent, 20);
   }
+  { // the folder is away for a while: tried again each time, and nobody is troubled
+    let away = 5, text: string | null = null;
+    const waits: number[] = [], runs: (() => void)[] = [];
+    const file: OwnFile = { path: 'own', read: async () => text, write: async (t) => { text = t; }, putAside: async () => {} };
+    const own = new OwnProgress({ file: async () => { if (away-- > 0) throw new Away(); return file; }, device: null, now: () => NOW, failed: () => { assert.fail('told'); }, later: (run, ms) => { waits.push(ms); runs.push(run); return () => {}; } });
+    own.save('b', reading({ percent: 20 }));
+    while (runs.length > 0) { runs.shift()!(); await tick(); }
+    assert.deepEqual([json(text!).books[0].percent, waits], [20, [5000, 30_000, 60_000, 120_000, 240_000, 300_000]]);
+  }
   { // a drive that never answers holds up only the books on it
     let text: string | null = null;
     const near: OwnFile = { path: 'near', read: async () => text, write: async (t) => { text = t; }, putAside: async () => {} };
@@ -317,7 +326,7 @@ void (async () => {
     await own.progress.settled();
     assert.equal(json(fs.readFileSync(join(folder, name), 'utf8')).books.length, 3);
     books = '';
-    own.progress.save('Elsewhere/a.epub', reading({ md5: 'c'.repeat(32) }));
+    own.progress.save('Nowhere/a.epub', reading({ md5: 'c'.repeat(32) }));
     await own.progress.settled();
     assert.deepEqual([fs.readdirSync(top), json(fs.readFileSync(join(folder, name), 'utf8')).books.length], [['Books'], 3]);
     untouched();

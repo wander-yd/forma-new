@@ -8,7 +8,7 @@ import type { BookLink, CleanEl } from './clean';
 import { ANCHOR, drawChapter } from './draw';
 import type { Book } from './epub';
 import { type ChapterText, type Match, chapterText, findIn, foldQuery } from './find';
-import { type Offer, type OwnPlace, PLACE_KEY, ago, canCount, onOpen, ownAt, parseOwn, percentWords, startOf, whileOpen } from './follow';
+import { type Offer, type OwnPlace, PLACE_KEY, ago, canCount, finishedThere, onOpen, ownAt, parseOwn, percentWords, startOf, whileOpen } from './follow';
 import { Pages } from './pages';
 import { type Place, endsWith, lastChapter } from './percent';
 import type { Progress } from './progressfile';
@@ -122,6 +122,8 @@ export class BookReader {
   private ended = false;
   /** The pages of the chapter shown were counted. */
   private measured = false;
+  /** The place it opened at was kept before Forma asked whether a book was finished: told once the page shows whether it was. */
+  private unasked: OwnPlace | null = null;
   private readonly told = new Set<string>();
   private open: Panel | null = null;
   private query = '';
@@ -197,13 +199,14 @@ export class BookReader {
     if (this.gone) return;
     if (readings === null) void asked.then(() => this.check());
     const opening = onOpen(this.book.chapters, this.own, readings ?? []);
-    const own = this.own, mine = own?.finished === true;
+    const own = this.own, mine = own?.finished === true || finishedThere(this.book.chapters, own, opening.place, readings ?? []);
     const offer = opening.went ? { ...opening.went, ended: mine } : opening.ask && { offer: opening.ask, back: null };
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;
     this.go(opening.place.chapter, { at: opening.place.at }, opening.went ? opening.went.offer.finished : mine);
-    // (Kept before Forma asked whether a book was finished: the page it opens at tells.)
-    if (own && own.at > 0) this.host.progress({ ...own, finished: own.finished ?? (!opening.went && this.isEnd()) });
+    if (own && own.at > 0) {
+      if (own.finished === undefined && !opening.went) { this.unasked = own; this.answer(); } else this.host.progress(own);
+    }
     this.drawBar();
     const Observer = (this.doc.defaultView as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
     if (Observer) { this.watched = new Observer(() => this.layout()); this.watched.observe(this.area); }
@@ -214,6 +217,7 @@ export class BookReader {
     if (!this.started) return;
     const readings = await this.host.readings().catch(() => []);
     if (this.gone) return;
+    if (finishedThere(this.book.chapters, this.own, this.place, readings)) this.ended = true;
     const offer = whileOpen(this.book.chapters, this.own, this.place, readings, this.told);
     if (!offer) return;
     this.told.add(offer.key);
@@ -252,15 +256,27 @@ export class BookReader {
     this.host.progress(this.own);
   }
 
-  /** The book is read to its end where it is shown now. */
+  /** How many pages the chapter has is known. (Pictures that have not loaded take no room yet: there may be more.) */
+  private get settled(): boolean { return this.measured && [...this.flow.querySelectorAll('img')].every((i) => i.complete); }
+
+  /** The last page is shown, or was read. */
   private isEnd(): boolean {
-    // (Pictures that have not loaded take no room yet: there may be more pages.)
-    return this.ended || (this.measured && this.pages.page >= this.pages.count - 1 && endsWith(this.book.chapters, this.chapter)
-      && [...this.flow.querySelectorAll('img')].every((i) => i.complete));
+    return this.ended || (this.pages.page >= this.pages.count - 1 && endsWith(this.book.chapters, this.chapter) && this.settled);
   }
 
-  /** What is left of having been at the end, [was], where the book is shown now: only what comes after it is still the end (a look at the notes from the middle of the book is none). */
-  private carries(was: boolean): boolean { return was && this.chapter > lastChapter(this.book.chapters); }
+  /** The book is read to its end where it is shown now: not one that a search or a link only led to. */
+  private get readToEnd(): boolean { return this.ended || (this.counted && this.isEnd()); }
+
+  private answer(): void {
+    const own = this.unasked;
+    if (!own || !this.settled) return;
+    this.unasked = null;
+    this.ended = this.isEnd();
+    if ((this.readOwn()?.at ?? 0) > own.at) return; // (read on in another tab)
+    this.own = { ...own, finished: this.ended };
+    this.host.kept.set(PLACE_KEY + this.md5, JSON.stringify(this.own));
+    this.host.progress(this.own);
+  }
 
   // ------------------------------------------------------------- the page
 
@@ -269,13 +285,13 @@ export class BookReader {
     this.urls = [];
   }
 
-  /** Shows a chapter. [ended]: whether that place is known to be the end of the book; else it is worked out. */
-  private go(chapter: number, target: Target, ended?: boolean): void {
-    const was = this.isEnd();
+  /** Shows a chapter. [ended]: whether that place is the end of the book, as far as is known; without it, what is looked at from the end. */
+  private go(chapter: number, target: Target, ended = this.readToEnd && chapter > lastChapter(this.book.chapters)): void {
+    this.unasked = null;
     this.unmark();
     this.revoke();
     this.chapter = chapter;
-    this.ended = ended ?? this.carries(was);
+    this.ended = ended;
     this.measured = false;
     this.target = target;
     this.at = 'at' in target ? target.at : 'end' in target ? 1 : 0;
@@ -325,6 +341,7 @@ export class BookReader {
       // (Not over a later place that another tab of this book has kept meanwhile.)
       if ((this.at !== own.progression || finished !== own.finished) && (this.readOwn()?.at ?? 0) <= own.at) this.keep(own.at, finished);
     }
+    this.answer();
     this.status();
   }
 
@@ -370,18 +387,19 @@ export class BookReader {
 
   private turn(by: 1 | -1): void {
     if (!this.started) return;
-    const to = this.pages.page + by, was = this.isEnd();
+    const to = this.pages.page + by, was = this.isEnd(), last = lastChapter(this.book.chapters);
     if (to >= 0 && to < this.pages.count) {
       this.unmark();
       this.pages.show(to);
-      this.ended = this.carries(was);
+      this.ended = was && (by > 0 || this.chapter > last);
+      this.unasked = null;
       this.at = to / this.pages.count;
       this.target = { at: this.at };
       this.status();
     } else {
       const chapter = this.beside(by);
       if (chapter < 0) return;
-      this.go(chapter, by > 0 ? { at: 0 } : { end: true });
+      this.go(chapter, by > 0 ? { at: 0 } : { end: true }, was && (by > 0 || chapter > last));
     }
     this.remember();
     this.close();
@@ -437,7 +455,7 @@ export class BookReader {
     } else {
       words.textContent = [`On ${offer.from}: ${offer.percent}%`, this.nameOf(offer.place.chapter), ago(offer.at, this.host.now())].filter(Boolean).join(' · ');
       bar.append(words, this.button('go', 'Go there', '', () => {
-        this.offer = { offer, back: this.place, ended: this.isEnd() };
+        this.offer = { offer, back: this.place, ended: this.readToEnd };
         this.go(offer.place.chapter, { at: offer.place.at }, offer.finished);
         this.drawBar();
       }));

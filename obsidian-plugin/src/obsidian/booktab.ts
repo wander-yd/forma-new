@@ -9,7 +9,7 @@ import { type Book, openBook } from '../books/epub';
 import { md5 as md5Of } from '../books/md5';
 import { PLACE_KEY, parseOwn } from '../books/follow';
 import { BookShelf } from '../books/shelf';
-import { OwnProgress, computerName, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
+import { Away, OwnProgress, computerName, deviceId, isOwnFile, readingOf } from '../books/ownprogress';
 import { type Progress, type ReadingFolder, findReading, readProgress } from '../books/progressfile';
 import { BookReader } from '../books/reader';
 import { BookError, bookTooBig, bookTroubleText } from '../books/zip';
@@ -108,6 +108,8 @@ export interface OwnBookProgress { id(): string | null; progress: OwnProgress }
 export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 'kept' | 'folder' | 'notice'>, node: NodeSide = pageNodeSide()): OwnBookProgress {
   let computer = '';
   try { computer = computerName((node.req?.('os') as { hostname?(): string } | undefined)?.hostname?.() ?? ''); } catch { /* it has no name */ }
+  /** The books a folder was found for since Forma started: one that is gone comes back. */
+  const found = new Set<string>();
   const id = (): string | null => (node.req ? deviceId(setup.kept, computer, () => crypto.randomUUID()) : null);
   return {
     id,
@@ -115,7 +117,12 @@ export function ownBookProgress(app: Pick<App, 'vault'>, setup: Pick<BookSetup, 
       device: computer || null,
       async file(path) {
         const own = id(), at = own === null ? null : await readingFolder(app, node, path, setup.folder());
-        if (own === null || at === null) return null;
+        if (own === null) return null;
+        if (at === null) {
+          if (found.has(path) || cleanFolder(setup.folder()) !== '') throw new Away();
+          return null;
+        }
+        found.add(path);
         const whole = at.disk ? at.folder : (app.vault.adapter as { getFullPath?(p: string): string }).getFullPath?.(at.folder);
         return whole ? ownFile(node, whole, own, (ms) => new Promise((r) => { window.setTimeout(r, ms); })) : null;
       },

@@ -271,6 +271,13 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     const closing = (await told()).slice(-2).map((r) => [r.href, r.finished]);
     same(closing, [['OPS/c2.xhtml', true], ['OPS/c3.xhtml', true]], 'from the last words on to the closing pictures it stays read');
 
+    // Kept by a Forma that did not ask whether it was the end: that is told once its pictures have come.
+    const kept = (v) => page.evaluate((o) => { window.reading.kept.set('forma-book:m', JSON.stringify({ at: Date.now() - 86400000, ...o })); }, v);
+    await kept({ href: 'OPS/c3.xhtml', spine: 3, progression: 0.99 });
+    await page.evaluate(() => window.reading.read(false, 'last'));
+    await page.waitForFunction(() => window.reading.told().length > 0);
+    same([(await told()).map((r) => r.finished), await page.evaluate(() => JSON.parse(window.reading.kept.get('forma-book:m')).finished)], [[true], true], 'a book read to its last picture by an earlier Forma is read');
+
     // Too low to show a page: how many there are is not known.
     await page.evaluate(async () => { await window.reading.read(true); document.body.firstElementChild.style.height = '150px'; });
     await page.waitForFunction(() => document.querySelector('.fn-book-area').clientHeight < 80);
@@ -307,6 +314,28 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
       await chapter('References');
       same((await told()).map((r) => r.finished), [true, true], `a book that was read stays so (${finished})`);
     }
+    // As good as at the end here, and read to it on the phone since: there is nowhere to go, but it is read.
+    await kept({ href: 'OPS/c2.xhtml', spine: 2, progression: 0.95, finished: false });
+    await page.evaluate(() => { window.reading.phoneRead(2, 0.99, 0, true); return window.reading.read(false, 'sources'); });
+    ok(!(await page.locator('.fn-book-bar').isVisible()), '(the same place)');
+    await chapter('References');
+    same((await told()).at(-1).finished, true, 'what the phone finished stays finished');
+    // A search that leads to the last page is no reading.
+    await page.evaluate(() => window.reading.read(true, 'sources'));
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Control+f');
+    await page.locator('.fn-book-panel input').fill('2-59');
+    await page.locator('.fn-book-line mark').first().waitFor();
+    await page.locator('.fn-book-line').first().click();
+    ok((await page.evaluate(() => window.reading.seen().ids)).includes('2-59'), '(its last page)');
+    await chapter('References');
+    same((await told()).at(-1).finished, false, 'the sources, looked at after a search, are no end');
+    // Read to the end, then larger text: a page forward is still the end, a page back is not.
+    await kept({ href: 'OPS/c3.xhtml', spine: 3, progression: 0.5, finished: true });
+    await page.evaluate(() => window.reading.read());
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowLeft');
+    same((await told()).map((r) => r.finished), [true, true, false], 'on from a place that was the end it stays read');
     await page.evaluate(async () => { await window.reading.read(true); });
     await page.keyboard.press('ArrowRight');
 

@@ -60,8 +60,8 @@ const kept = new Map<string, string>(), webs: string[] = [];
 let readings: Progress[] = [], reader: BookReader | null = null, told: OwnReading[] = [];
 
 /** What the phone would write: chapter [spine] at [progression], read [ago] ms before now. */
-function phoneRead(spine: number, progression: number, ago = 0): void {
-  readings = [{ md5: 'm', title: '', author: null, percent: Math.round((spine - 1 + progression) * 33), fraction: null, at: Date.now() - ago, finished: false, href: `OPS/c${spine}.xhtml`, spine, progression, file: 'progress-phone.json', device: null }];
+function phoneRead(spine: number, progression: number, ago = 0, finished = false): void {
+  readings = [{ md5: 'm', title: '', author: null, percent: Math.round((spine - 1 + progression) * 33), fraction: null, at: Date.now() - ago, finished, href: `OPS/c${spine}.xhtml`, spine, progression, file: 'progress-phone.json', device: null }];
 }
 
 /** Opens the reader in a box of its own, as a tab would hold it; [forget]: this device has not read the book. */

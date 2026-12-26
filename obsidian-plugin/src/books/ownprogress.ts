@@ -81,8 +81,11 @@ export interface OwnFile {
   putAside(): Promise<void>;
 }
 
+/** The folder that is kept in step with other devices is not there now: tried again, but nobody is told. */
+export class Away extends Error {}
+
 export interface OwnProgressHost {
-  /** The file for the book at [path] (in the vault); null when no folder is kept in step with other devices: then nothing is written. */
+  /** The file for the book at [path] (in the vault); null when no folder is kept in step with other devices: then nothing is written. Throws [Away] when there is one that is not there now. */
   file(path: string): Promise<OwnFile | null>;
   /** What this computer is called, for people. */
   device: string | null;
@@ -171,7 +174,7 @@ export class OwnProgress {
         const fails = (this.fails.get(md5) ?? 0) + 1;
         this.fails.set(md5, fails);
         this.arm(md5, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
-        if (fails >= TELL && !this.told) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
+        if (fails >= TELL && !this.told && !(e instanceof Away)) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
       }
     }));
   }
