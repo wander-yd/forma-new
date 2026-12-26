@@ -6,8 +6,11 @@ import { BLOCKS } from './find';
 /** Not words of the book: the reading written over a word, and what the book hides. */
 const skipped = (el: Element): boolean => el.localName === 'rt' || el.localName === 'rp' || el.hasAttribute('hidden');
 
-/** The words of [piece] (a copy of what is selected), a line a paragraph; the cells of a table row share one. */
-export function quoteLines(piece: Node): string[] {
+/**
+ * The words of [piece] (a copy of what is selected), a line a paragraph; the cells of a table row share one. [inPre]: the
+ * piece was taken from inside a <pre> (the copy does not have it), whose lines are lines.
+ */
+export function quoteLines(piece: Node, inPre = false): string[] {
   const lines: string[] = [];
   let line = '';
   const end = (): void => {
@@ -33,7 +36,7 @@ export function quoteLines(piece: Node): string[] {
     for (const child of Array.from(node.childNodes)) walk(child, pre || tag === 'pre');
     if (block) end();
   };
-  walk(piece, false);
+  walk(piece, inPre);
   end();
   return lines;
 }

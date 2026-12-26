@@ -495,6 +495,8 @@ export class BookView extends FileView {
 
   async onUnloadFile(): Promise<void> {
     this.loads++;
+    // (A place asked for in this book is nothing in the next one.)
+    this.spot = null;
     this.drop();
   }
 

@@ -212,7 +212,9 @@ export class BookReader {
     if (dragged && !range.intersectsNode(dragged)) return null;
     if (!page.contains(range.startContainer)) range.setStart(page, 0);
     if (!page.contains(range.endContainer)) range.setEnd(page, page.childNodes.length);
-    const lines = quoteLines(range.cloneContents());
+    const around = range.commonAncestorContainer;
+    const inPre = !!(around.nodeType === 1 ? around as Element : around.parentElement)?.closest('pre');
+    const lines = quoteLines(range.cloneContents(), inPre);
     if (lines.length === 0) return null;
     return this.host.quote({
       lines, title: this.book.title, name: this.nameOf(this.chapter),
@@ -275,8 +277,6 @@ export class BookReader {
     if (!offer) return;
     this.told.add(offer.key);
     this.offer = { offer, back: null };
-    this.left = null;
-    this.missing = false;
     this.drawBar();
   }
 
@@ -484,6 +484,8 @@ export class BookReader {
       words.textContent = [`On ${offer.from}: ${offer.percent}%`, this.nameOf(offer.place.chapter), ago(offer.at, this.host.now())].filter(Boolean).join(' · ');
       bar.append(words, this.button('go', 'Go there', '', () => {
         this.offer = { offer, back: this.place };
+        this.left = null;
+        this.missing = false;
         this.go(offer.place.chapter, { at: offer.place.at });
         this.drawBar();
       }));
