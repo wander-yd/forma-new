@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { BrowserFiles } from './files';
 import { FakeDir } from './fakefolder';
-import { WebVault, attachmentFolder, cleanPath, webLinks } from './vault';
+import { WebVault, attachmentFolder, cleanPath, touches, webLinks } from './vault';
 import type { VaultEvent } from '../src/core/platform';
 
 // URL.createObjectURL is a browser's: a stand-in that numbers the addresses
@@ -71,6 +71,21 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   await vault.refresh('notes');
   assert.deepEqual(events, ['delete:Late.forma']);
   assert.equal(vault.list().some((f) => f.path === 'notes/Late.forma'), false);
+
+  // which of the folders it has files of a change touches: a file's own, a folder's that was renamed or went, all of them
+  assert.deepEqual(vault.touched(['notes/x.png', 'other/y.md']), ['notes']);
+  assert.deepEqual(vault.touched(['notes']).sort(), ['', 'notes'], 'the folder itself, and the one it is in');
+  assert.deepEqual(vault.touched('all').sort(), ['', 'notes']);
+  assert.equal(touches('Pics', 'Pics/2024/May'), true);
+  assert.equal(touches('Pics', 'Pics2'), false);
+
+  // a picture the screen asked for before it was there is told when it comes
+  assert.equal(vault.get('notes/coming.png'), null);
+  await tick();
+  dir.put('notes/coming.png', new Uint8Array([1]));
+  events.length = 0;
+  await vault.refresh('notes');
+  assert.deepEqual(events, ['create:coming.png']);
 
   // a write by the map (or a new attachment) is in the list at once, with its address
   await files.writeBytes('notes/new.png', new Uint8Array([5, 6]));

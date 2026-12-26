@@ -24,7 +24,7 @@ const allRules = new Set(recommended.flatMap((c) => Object.keys(c.rules ?? {})))
 const off = Object.fromEntries([...allRules].filter((r) => !ON.includes(r)).map((r) => [r, 'off']));
 
 export default defineConfig([
-	globalIgnores(['node_modules', 'lint', 'build', 'main.js', 'smoke', 'esbuild.config.mjs', 'test-entry.mjs', 'web/build.mjs', 'web/pdf-files.mjs', 'web/share/build.mjs', 'share-server/*.mjs']),
+	globalIgnores(['node_modules', 'lint', 'build', 'main.js', 'smoke', 'esbuild.config.mjs', 'test-entry.mjs', 'web/build.mjs', 'web/pdf-files.mjs', 'web/share/build.mjs', 'app/*.mjs', 'share-server/*.mjs']),
 	...recommended,
 	{
 		languageOptions: {
@@ -36,7 +36,7 @@ export default defineConfig([
 	{ files: ['**/*.test.ts', 'src/planner/fakedom.ts', 'src/**/*.samples.ts'], rules: { 'obsidianmd/no-global-this': 'off', 'obsidianmd/prefer-active-doc': 'off', 'obsidianmd/prefer-instanceof': 'off', 'obsidianmd/prefer-window-timers': 'off', 'obsidianmd/regex-lookbehind': 'off' } },
 	// The share server (share-server/) runs at Cloudflare and has no window at all.
 	{ files: ['share-server/**/*.ts'], rules: { 'obsidianmd/prefer-active-doc': 'off', 'obsidianmd/prefer-window-timers': 'off', 'obsidianmd/no-global-this': 'off', 'obsidianmd/prefer-instanceof': 'off' } },
-	// The web version (web/) is one page in one window: no pop-out windows, so the rules about them (activeDocument, window timers) mean nothing there.
+	// The web version (web/) and the page of Forma's own app (app/) are one page in one window: no pop-out windows, so the rules about them (activeDocument, window timers) mean nothing there.
 	// The rules about real problems (promises, unused names, regex lookbehind on old iOS) stay on.
-	{ files: ['web/**/*.ts'], rules: { 'obsidianmd/prefer-active-doc': 'off', 'obsidianmd/prefer-window-timers': 'off', 'obsidianmd/no-global-this': 'off', 'obsidianmd/prefer-instanceof': 'off' } },
+	{ files: ['web/**/*.ts', 'app/**/*.ts'], rules: { 'obsidianmd/prefer-active-doc': 'off', 'obsidianmd/prefer-window-timers': 'off', 'obsidianmd/no-global-this': 'off', 'obsidianmd/prefer-instanceof': 'off' } },
 ]);
