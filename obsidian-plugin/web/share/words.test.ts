@@ -10,6 +10,7 @@ const id = 'AAAAAAAAAAAAAAAAAAAAAA', key = new Uint8Array(32).fill(7), link = li
 
 void test('a whole link is read; one that lost a part says so', () => {
   assert.deepEqual(linkIn(link), { address: 'https://forma.me.workers.dev', id, key });
+  assert.deepEqual(linkIn(`${link}&pitch`), { address: 'https://forma.me.workers.dev', id, key, pitch: true });
   assert.equal(linkIn(link.slice(0, link.indexOf('#'))), 'cut'); // (some apps drop what is after #)
   assert.equal(linkIn(link.slice(0, -3)), 'cut');
   assert.equal(linkIn(`${link})`), 'cut');

@@ -43,6 +43,10 @@ export interface PitchHost {
   holdKeys?(press: (e: KeyboardEvent) => void): () => void;
   /** The back button of a phone calls [back], and does nothing else, until what is returned is called. */
   catchBack?(back: () => void): () => void;
+  /** A look-only space's (ScreenShell.take): the file of a video or sound may not be here yet; [then] plays it once it is. */
+  take?(path: string, then?: () => void): boolean;
+  /** What is said of a door whose file cannot be read; left out: that it cannot be found. */
+  readonly missing?: string;
 }
 
 /** Do the items of a step come one by one? Kept on this device ('1'). */
@@ -57,6 +61,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
   const cleanups: (() => void)[] = [], until = (f: () => void): void => { cleanups.push(f); };
   const layer = doc.createElement('div');
   layer.className = 'forma-pitch';
+  if (host.over.closest('.forma-dialog')) layer.classList.add('over-dialog'); // (Preview: it is pitched from a dialog)
   layer.setAttribute('role', 'dialog');
   layer.setAttribute('aria-label', 'Pitch');
   layer.tabIndex = -1;
@@ -132,7 +137,7 @@ export function openPitch(ask: PitchAsk, host: PitchHost): PitchRun | null {
     const now = ended ? undefined : steps.list[at];
     if (!read || !now || now.run !== was.run || now.step.at !== was.step.at || now.step.turn !== was.step.turn || got !== before || steps.opened(at, id, 'door') >= 0) {
       read?.release();
-      if (!read && !ended) notice(`Forma: cannot find ${fileLabel(door.file)}`);
+      if (!read && !ended) notice(host.missing ?? `Forma: cannot find ${fileLabel(door.file)}`);
       return;
     }
     const space = made(read);

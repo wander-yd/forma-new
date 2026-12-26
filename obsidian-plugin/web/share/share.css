@@ -11,6 +11,10 @@
 .fs-button { justify-content: center; min-width: 120px; min-height: 44px; }
 .fs-newer { position: fixed; z-index: 1050; left: 16px; right: 16px; bottom: calc(76px + env(safe-area-inset-bottom)); max-width: 420px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 4px 8px 4px 16px; border-radius: 10px; background: #222327; color: #f2f2f4; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.3); }
 .fs-newer button { min-width: 64px; min-height: 44px; border: 0; border-radius: 8px; background: transparent; color: #8ecbff; font: inherit; font-weight: 600; cursor: pointer; }
+.fs-pitch { flex: none; align-self: center; min-width: 64px; min-height: 32px; margin: -6px 0; border: 1px solid var(--forma-background-modifier-border); border-radius: 8px; background: transparent; color: var(--forma-text-normal); font: inherit; font-size: 14px; cursor: pointer; }
+@media (pointer: coarse) { .fs-pitch { min-height: 44px; margin: -12px 0; } }
+/* A newer version waits until the Pitch has ended: it must not be taken away in the middle. */
+.fs-app.is-pitching .fs-newer { display: none; }
 .fs-back { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-height: 32px; border: 0; background: transparent; padding: 0 4px; color: var(--forma-text-muted); font: inherit; cursor: pointer; }
 .fs-back[hidden] { display: none; }
 @media (pointer: coarse) { .fs-back { min-height: 44px; margin: -10px 0; } }

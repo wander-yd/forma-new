@@ -194,6 +194,7 @@
     "src/screen/commands.ts",
     "src/screen/fitting.ts",
     "src/screen/look.ts",
+    "src/screen/lookdoors.ts",
     "src/screen/lookshell.ts",
     "src/screen/outline.ts",
     "src/screen/pageturn.ts",

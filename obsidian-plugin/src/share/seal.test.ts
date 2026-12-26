@@ -67,6 +67,12 @@ void (async () => {
   assert.deepEqual(readLink(` ${link}\n`), { address: 'https://forma.example.workers.dev', id, key });
   assert.deepEqual(readLink(link.replace('#', '?fbclid=a/b#'))?.id, id, 'an app may add something of its own');
   for (const cut of [link.split('#')[0], link.slice(0, -1), link.slice(0, -10), `${link}x`, link.replace(id, 'short'), 'nonsense', '']) assert.equal(readLink(cut), null, `not whole: ${cut}`);
+  // A link that opens as a Pitch: the same key, and the tick after #, where the server does not see it.
+  const pitched = linkOf('https://forma.example.workers.dev', id, key, true);
+  assert.equal(pitched, `${link}&pitch`);
+  assert.deepEqual(readLink(pitched), { address: 'https://forma.example.workers.dev', id, key, pitch: true });
+  assert.equal(new URL(pitched).hash, `#${toText(key)}&pitch`);
+  for (const cut of [pitched.slice(0, -1), pitched.slice(0, -5), `${link}&other`, `${pitched}&pitch`, `${link.split('#')[0]}#&pitch`]) assert.equal(readLink(cut), null, `not whole: ${cut}`);
   for (let i = 0; i < 50; i++) assert.match(newShareId(), ID);
 
   // Lanes: never more than so many at once, all done at the end, and the first error comes out.

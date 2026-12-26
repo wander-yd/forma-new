@@ -73,6 +73,15 @@ export class XmindView extends FileView {
     provideDiagrams(obsidianDiagrams);
     const files = new ObsidianFiles(this.app.vault);
     const vault = obsidianVault(this.app);
+    // Android's back button goes to the window of Obsidian's that was opened last: one that is not seen takes it for the Pitch.
+    const catchBack = Platform.isMobile ? (back: () => void) => {
+      let over = false;
+      const done = (then?: () => void): void => { if (!over) { over = true; then?.(); } };
+      const window = new (class extends Modal { close(): void { super.close(); done(back); } })(this.app);
+      window.containerEl.addClass('forma-pitch-catch');
+      window.open();
+      return () => done(() => window.close());
+    } : undefined;
     const shell: ScreenShell = {
       // Every tab and window of this vault uses the one index of the Forma files (links, who links here, search).
       index: sharedVaultIndex(this.app.vault, files, vault, restAWhile),
@@ -119,7 +128,7 @@ export class XmindView extends FileView {
       sharing: sharing && {
         open: (path, seen, doc) => openShareWindow({
           desk: sharing.desk, openSettings: sharing.openSettings, path, seen, doc, dialogs: plainDialogs(doc),
-          platform: shell.platform, menu: (items, at, hidden) => shell.menu(items, at, hidden), onRestyle: (f) => shell.onRestyle(f),
+          platform: shell.platform, menu: (items, at, hidden) => shell.menu(items, at, hidden), onRestyle: (f) => shell.onRestyle(f), catchBack,
         }),
         follow: (path) => sharing.desk.follow(path),
         markOf: (path) => sharing.desk.markOf(path),
@@ -127,15 +136,7 @@ export class XmindView extends FileView {
       },
       pitch: (ask) => openPitch(ask, {
         over: this.contentEl, platform: shell.platform, index: shell.index, pdfs: shell.pdfs, books: shell.books, daywheel: shell.daywheel, onRestyle: (f) => shell.onRestyle(f),
-        // Android's back button goes to the window of Obsidian's that was opened last: one that is not seen takes it for the Pitch.
-        catchBack: Platform.isMobile ? (back) => {
-          let over = false;
-          const done = (then?: () => void): void => { if (!over) { over = true; then?.(); } };
-          const window = new (class extends Modal { close(): void { super.close(); done(back); } })(this.app);
-          window.containerEl.addClass('forma-pitch-catch');
-          window.open();
-          return () => done(() => window.close());
-        } : undefined,
+        catchBack,
         // Obsidian offers a key to the scope put on last, and to nothing else: no hotkey, no other pane. It has one keymap for
         // all its windows, so the scope is there only while the Pitch's window has the keys: another one can be typed in.
         holdKeys: (press) => {

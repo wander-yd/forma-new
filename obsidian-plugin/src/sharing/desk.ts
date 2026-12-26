@@ -63,6 +63,8 @@ interface Kept {
 }
 
 const KEY = 'forma-share-known';
+/** The spaces (by the id of their central Node) whose links open as a Pitch, on this device. */
+const PITCHED = 'forma-share-pitch';
 /** How long after a change a space with a mark is counted again (ms). */
 export const COUNT_AFTER = 2500;
 
@@ -181,10 +183,23 @@ export class ShareDesk {
   /** The sending of the file at [path] that is on its way, or null. */
   jobOf(path: string): Job | null { return this.jobs.get(path) ?? null; }
 
-  /** The link of [share], as every device of the owner makes it. */
+  /** Does the link of the space [space] (the id of its central Node) open as a Pitch? Kept on this device only: the tick is in the link itself. */
+  asPitch(space: string): boolean { return this.pitched().includes(space); }
+  setAsPitch(space: string, on: boolean): void {
+    const rest = this.pitched().filter((s) => s !== space);
+    try { this.host.kept.set(PITCHED, JSON.stringify(on ? [...rest, space] : rest)); } catch { /* no room on this device: it is ticked again next time */ }
+  }
+  private pitched(): string[] {
+    try {
+      const v: unknown = JSON.parse(this.host.kept.get(PITCHED) ?? '[]');
+      return Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : [];
+    } catch { return []; }
+  }
+
+  /** The link of [share], as every device of the owner makes it (opening as a Pitch or not is this device's choice). */
   async linkOf(share: Share): Promise<string> {
     const { address, main } = this.needed();
-    return linkOf(address, share.id, await linkKey(main, share.id));
+    return linkOf(address, share.id, await linkKey(main, share.id), this.asPitch(share.space));
   }
 
   // ------------------------------------------------------------ asking the server
