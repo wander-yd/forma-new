@@ -229,7 +229,7 @@ await part('web desktop', async () => {
 // ================================================================ on a computer, right after a space is opened (found by using Forma's own app)
 await part('web on a computer: keys, search, menu, PDF', async () => {
   const page = await open(false);
-  await page.evaluate(([b]) => web.put('Home.forma', web.sample(['A', 'B'])).then(() => web.put('text.pdf', b)).then(() => web.put('Read.forma', web.sampleWithFile('![[text.pdf]]'))), [[...readFileSync(join(here, 'pdf', 'text.pdf'))]]);
+  await page.evaluate(([b]) => web.put('Home.forma', web.sample(['A', 'B'])).then(() => web.put('text.pdf', b)).then(() => web.put('Read.forma', web.sampleWithFile('![[text.pdf]]'))).then(() => web.put('Words.forma', web.sampleWithNote('Read this\n![[text.pdf]]'))), [[...readFileSync(join(here, 'pdf', 'text.pdf'))]]);
   await page.evaluate((s) => web.start(false, s), standIn);
   await page.click('.fw-open-btn');
 
@@ -277,6 +277,11 @@ await part('web on a computer: keys, search, menu, PDF', async () => {
   const box = await card.boundingBox();
   await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
   await until(page, () => document.querySelector('[data-pdf-read] .fn-reader-area > img')?.dataset.page === '1', null, "desktop: a double click on a PDF's card reads it full screen", 20000);
+  await page.locator('[data-pdf-read] [data-read="close"]').click();
+  await until(page, () => !document.querySelector('[data-pdf-read]'), null, 'desktop: ✕ closes it');
+  await page.click('.fw-row.fw-file:has-text("Words.forma")');
+  await page.locator('.fw-screen .fn-card').first().click();
+  await until(page, () => document.querySelector('[data-pdf-read] .fn-reader-area > img')?.dataset.page === '1', null, "desktop: a PDF's card in a note is read full screen too", 20000);
   await page.close();
 });
 

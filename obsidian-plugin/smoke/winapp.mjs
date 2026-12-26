@@ -96,12 +96,16 @@ try {
     console.log(`  the page is ${w} x ${h}, the screen without the taskbar ${sw} x ${sh}`);
     ok(w <= sw && h + 28 <= sh, `the window fits on the screen beside the taskbar (${w} x ${h} on ${sw} x ${sh})`);
     // The browser's own menu has Refresh in it, which would load the page anew in the middle of a word.
-    await page.evaluate(() => { window.menus = []; window.addEventListener('contextmenu', (e) => window.menus.push(e.defaultPrevented)); });
+    await page.evaluate(() => { window.menus = []; window.addEventListener('contextmenu', (e) => queueMicrotask(() => window.menus.push(e.defaultPrevented)), true); });
     await page.locator('.fw-aside').click({ button: 'right', position: { x: 60, y: 300 } });
     await page.locator('.fw-row.fw-file').first().click({ button: 'right' });
     ok(await page.evaluate(() => window.menus.length === 2 && window.menus.every(Boolean)), 'a right-click outside the map does not open the menu of the browser');
     await page.getByText('Home.forma').first().click();
     await until(async () => (await drawn()).includes('A'), 'a space opens');
+    // (The map's bar keeps every press to itself.)
+    await page.locator('.fw-screen').getByText('New note').first().click({ button: 'right' });
+    ok(await page.evaluate(() => window.menus.length === 3 && window.menus.every(Boolean)), 'nor does one on the bar of the map');
+    await page.keyboard.press('Escape');
     await child_('A', 'Child');
     const box = await page.evaluate(() => { const r = document.activeElement.getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; });
     ok(box.h < 60, `the title being typed is on one line (${box.w} x ${box.h})`);

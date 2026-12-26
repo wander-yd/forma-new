@@ -19,6 +19,6 @@ const app = new WebApp(document.getElementById('app')!, {
 // The window waits with closing until everything is written (and closes without that after a while: app/shell/src/main.rs).
 void event.listen('closing', () => { void app.settled().catch(() => {}).then(() => invoke('close')); });
 window.addEventListener('contextmenu', (e) => {
-  if (!keepsBrowserMenu(e.target instanceof Element ? e.target : null, String(window.getSelection() ?? ''))) e.preventDefault();
-});
+  if (!keepsBrowserMenu(e.target instanceof Element ? e.target : null, window.getSelection())) e.preventDefault();
+}, true); // (first of all: the bars and the PDF reader keep the press to themselves)
 void app.start();

@@ -491,7 +491,7 @@ export class FreeFiles implements SpaceObject {
 
   // ------------------------------------------------------------- what a person does with it
 
-  /** Opens Node [id]: a picture or a PDF's page full screen, a video played where it is (audio over its card), a PDF's card or other file in Obsidian (a PDF's card full screen too where there is no Obsidian). */
+  /** Opens Node [id]: a picture or a PDF's page full screen, a video played where it is (audio over its card), a PDF's card or other file in Obsidian. */
   open(id: string): void {
     const e = this.items.get(id);
     const url = e ? this.s.pictures.url(e.target) : null;
@@ -501,7 +501,7 @@ export class FreeFiles implements SpaceObject {
     if (!url && !unfetched) { this.s.notice(`Forma: ${baseName(e.target)} is not in the vault.`); return; }
     if (!isCard(e.target)) { const crop = this.crops.get(id); this.s.show(url!, baseName(e.target), crop && isCropped(crop) ? crop : undefined, id); return; }
     const card = this.drawn.get(id)?.card;
-    if (this.pageMode(id, e) || (isPdf(e.target) && this.s.pdf.service?.only)) this.s.read({ name: baseName(e.target), book: (told, gone) => this.pdfs.book(id, e.target, told, gone), elsewhere: (page) => this.s.openFile(atPage(e.target, page)) });
+    if (this.pageMode(id, e)) this.s.read({ name: baseName(e.target), book: (told, gone) => this.pdfs.book(id, e.target, told, gone), elsewhere: (page) => this.s.openFile(atPage(e.target, page)) });
     else if (playKind(e.target) && card) this.s.play(card);
     else this.s.openFile(this.linkOf(id, e));
   }

@@ -27,7 +27,7 @@ export interface FormaApi {
 /** What the map screen needs to show PDF pages: the plugin's one [pages], and where a page turned is told. */
 export interface PdfService {
   readonly pages: PdfPages;
-  /** Nothing else here opens a PDF (no Obsidian around the page): a double click on a PDF's card reads it full screen. */
+  /** Nothing else here opens a PDF (no Obsidian around the page): a PDF asked for is read full screen (screen/pdfnotes.ts readFile). */
   readonly only?: boolean;
   read(path: string, page: number, pages: number): void;
 }

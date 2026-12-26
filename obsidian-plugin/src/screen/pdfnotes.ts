@@ -218,6 +218,17 @@ export class ScreenPdfNotes {
     if (f) this.read(f);
   }
 
+  /** The PDF [link] means (from [from]), read full screen where nothing else can open it (PdfService.only); false: it is not one, or not here. */
+  readFile(link: string, from: string): boolean {
+    const { links, vault } = this.s.vaultPlatform;
+    if (!this.s.shell.pdfs?.only || !isPdf(link)) return false;
+    const path = links.resolve(fileOfTarget(link), from);
+    if (path === null) return false;
+    const find = (): { path: string; stamp: string; bytes: number } | null => { const f = vault.get(path); return f && { path: f.path, stamp: `${f.mtime}`, bytes: f.size }; };
+    this.s.readPdf({ name: baseName(path), book: (told, gone) => this.spots.book(`file ${path}`, link, told, gone, find), elsewhere: () => links.follow(link, from, true) });
+    return true;
+  }
+
   private read(f: Found): void {
     this.s.readPdf({
       name: baseName(f.file),

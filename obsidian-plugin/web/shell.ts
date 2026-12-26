@@ -482,7 +482,7 @@ export class WebApp {
       onFront: (f) => { this.front.add(f); return () => { this.front.delete(f); }; },
       pageChanged: (open, over) => { if (this.phone) { if (open) this.layers.open(over ?? 'page', () => this.screen?.closePage()); else this.layers.closed(over ?? 'page'); } },
       memory: this.kept,
-      pdfs: { pages: this.pdfPages!, only: true, read: () => {} }, // (what was read is told to other plugins: there are none here)
+      pdfs: { pages: this.pdfPages!, only: !phone, read: () => {} }, // (on a phone Back would leave the page, not the reader: a PDF there is read from its page; what was read is told to other plugins: there are none here)
     };
     const screen = new MapScreen(this.screenEl, shell, stores);
     this.screen = screen;
