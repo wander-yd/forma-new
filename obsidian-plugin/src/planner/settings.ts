@@ -2,7 +2,7 @@
 // templates grouped into week plans (drag to reorder or move between plans).
 
 import { parsePad, type PagePad } from '../space/pagepad';
-import { App, Menu, Notice, Plugin, PluginSettingTab, Scope, Setting, setIcon } from 'obsidian';
+import { App, Menu, Notice, Platform, Plugin, PluginSettingTab, Scope, Setting, setIcon } from 'obsidian';
 import { drawKeySettings, obsidianKeys } from '../obsidian/keysettings';
 import type { FormaKeys } from '../obsidian/keys';
 import type { ShareDesk } from '../sharing/desk';
@@ -34,6 +34,9 @@ export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'planne
   /** Extra space past a page's last item (this device only), and saving it. */
   pagePad: PagePad;
   savePagePad(pad: PagePad): void;
+  /** The folder the phone syncs books with (this device only), and saving it. */
+  booksFolder: string;
+  saveBooksFolder(folder: string): void;
   /** Keys that work only in a Forma space (src/formakeys.ts). */
   keys: FormaKeys;
   /** Everything about shared spaces (src/sharing/desk.ts). */
@@ -166,6 +169,12 @@ export class PlannerSettings extends PluginSettingTab {
       .setDesc('How much empty space a page keeps to its right and bottom. Small is about 1/8 of the view, Medium about 1/4, Large a whole view. Kept on this device, not in the file. A mind map is not affected.')
       .addDropdown((d) => d.addOption('small', 'Small').addOption('medium', 'Medium').addOption('large', 'Large')
         .setValue(p.pagePad).onChange((v) => { p.savePagePad(parsePad(v)); }));
+    if (!Platform.isMobile) {
+      new Setting(el).setName('Books').setHeading();
+      new Setting(el).setName('Books folder')
+        .setDesc('The folder your phone syncs your books with (it has the hidden folder .reading in it), for going on where the phone stopped. Needed only when a book you open is not in or under that folder. A full path on this computer, or a folder of the vault. Kept on this device.')
+        .addText((t) => t.setValue(p.booksFolder).onChange((v) => { p.saveBooksFolder(v); }));
+    }
     this.keyRows?.stop();
     this.keyRows = drawKeySettings(el, { Setting, Scope, keymap: this.app.keymap }, p.keys, () => obsidianKeys(this.app, this.plugin.manifest.id), this.keyView);
     this.shareRows?.stop();

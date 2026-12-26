@@ -11,7 +11,8 @@ import { localStore } from './src/obsidian/localstore';
 import { MAP_EXTENSIONS, convertToForma, newForma, newFormaPage } from './src/forma';
 import { ObsidianFiles } from './src/obsidian/files';
 import { CategoryStyle, setCategoryStyles } from './src/planner/colours';
-import { OUTLINE_VIEW, OutlineView, VIEW_TYPE, XmindView } from './src/view';
+import { BookView, OUTLINE_VIEW, OutlineView, VIEW_TYPE, XmindView } from './src/view';
+import { BOOK_VIEW } from './src/obsidian/booktab';
 import { MapStores } from './src/store/registry';
 import { DeviceVersions } from './src/obsidian/versions';
 import { DeviceSizeStore, pageClock } from './src/obsidian/devicesizes';
@@ -55,6 +56,7 @@ import { quickSwitch } from './src/obsidian/quickswitch';
 import { obsidianPutBackHost } from './src/obsidian/putback';
 
 const PAD_KEY = 'forma-page-pad';
+const BOOKS_KEY = 'forma-books-folder';
 const later = (ms: number): Promise<void> => new Promise((done) => { window.setTimeout(done, ms); });
 
 export default class FormaPlugin extends Plugin implements PlannerHost, SettingsHost, CaptureHost {
@@ -176,6 +178,10 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   private readonly pdfs: PdfService = { pages: this.pdfPages, read: (path, page, pages) => this.pdfReads.read(path, page, pages) };
   /** For other plugins (Reading Log): read only. */
   readonly api: FormaApi = this.pdfReads.api();
+
+  /** The folder the phone syncs books with: a path of this computer, so it is kept here and not in data.json. */
+  get booksFolder(): string { return localStore(this.app).get(BOOKS_KEY) ?? ''; }
+  saveBooksFolder(folder: string): void { localStore(this.app).set(BOOKS_KEY, folder); }
 
   private async store(patch: Record<string, unknown>): Promise<void> {
     await this.saveData({ ...((await this.loadData()) ?? {}), ...patch });
@@ -305,6 +311,15 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       },
     }, this.pdfs));
     this.register(() => { this.pdfPages.close(); this.pdfReads.close(); });
+    // Books (docs/design/read-books.md). The view is known everywhere, so a tab a layout brings back is not lost; .epub is
+    // taken on a computer only, and only when no other plugin has it: asked once every plugin is loaded, as a plugin that
+    // asks for a taken extension fails.
+    this.registerView(BOOK_VIEW, (leaf) => new BookView(leaf, { kept: localStore(this.app), folder: () => this.booksFolder, notice: (message) => { new Notice(message); } }));
+    if (!Platform.isMobile) {
+      this.app.workspace.onLayoutReady(() => {
+        try { this.registerExtensions(['epub'], BOOK_VIEW); } catch { /* another plugin opens them from the file list */ }
+      });
+    }
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
     this.registerEvent(this.app.vault.on('rename', (file, old) => {

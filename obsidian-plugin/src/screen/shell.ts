@@ -122,6 +122,8 @@ export interface ScreenShell {
   readonly fileOps?: Pick<Files, 'rename' | 'remove' | 'folders'>;
   /** The pages of PDFs, one for the whole app, and where a page turned is told. Left out: every PDF is a card. */
   readonly pdfs?: PdfService;
+  /** Opens the book at the vault path [path] in the reader, beside the space. Left out: a link to a book opens as any file. */
+  readBook?(path: string): void;
   /** The file shown now, or null. The same object while one file is shown (a load compares it). */
   file(): ShownFile | null;
   /** Shows menu [items] at a point of the page, or where mouse event [at] happened; [hidden] runs when it closes. */

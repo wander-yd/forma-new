@@ -99,7 +99,8 @@ const rules: Rule[] = [
   { dir: 'together', noObsidian: true, forbid: [], only: ['together', 'share/copy', 'xmind', 'connectors', 'note/model', 'store/snapshot'] },
   // Books (docs/design/read-books.md): taken apart and cleaned from their bytes alone, for the plugin, the web version and an app of
   // our own alike.
-  { dir: 'books', noObsidian: true, forbid: [], only: ['books', 'attach/imagesize'] },
+  // (The reader also takes the wheel rule of the PDF reader, which only calculates; days are counted in core/ only.)
+  { dir: 'books', noObsidian: true, forbid: [], only: ['books', 'attach/imagesize', 'ui/readlayout', 'core/days'] },
   // The owner's side of sharing: no Obsidian at run time, and not the view.
   { dir: 'sharing', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
   // A Pitch: a map screen of its own over the window; the app starts it (ScreenShell.pitch).

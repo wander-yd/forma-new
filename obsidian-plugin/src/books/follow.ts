@@ -1,0 +1,95 @@
+// Which place a book opens at, and what is only offered (docs/design/read-books.md §5, "兩邊照同一套規則"): the newest
+// reading counts, not the furthest one, and a book that is open never moves by itself. Only calculates.
+
+import { dayOf, daysBetween } from '../core/days';
+import { type Chapter, type Place, percentAt, readTo } from './percent';
+import { type Progress, placeOf } from './progressfile';
+
+/** Where this device was in a book when a page was last turned here ([at], ms). Kept on the device only. */
+export interface OwnPlace { href: string; spine: number; progression: number; at: number }
+
+/** A reading of another device, as a place in this copy of the book. */
+export interface Offer {
+  place: Place;
+  /** As that device says it: 0 to 100. */
+  percent: number;
+  /** When a page was last turned there (ms). */
+  at: number;
+  /** What it calls itself, or what its file is from. */
+  from: string;
+  /** Which reading this is: the same one is offered once while a book is open. */
+  key: string;
+}
+
+export interface Opening {
+  place: Place;
+  /** The book was opened at another device's place: [back] is where this one was. */
+  went: { offer: Offer; back: Place } | null;
+  /** Not gone to, only offered. */
+  ask: Offer | null;
+}
+
+/** Characters that two places may be apart and still count as the same one (a page or so). */
+const SAME = 400;
+
+const firstOf = (chapters: Chapter[]): number => Math.max(0, chapters.findIndex((c) => c.linear));
+
+export const startOf = (chapters: Chapter[]): Place => ({ chapter: firstOf(chapters), at: 0 });
+
+export const samePlace = (chapters: Chapter[], a: Place, b: Place): boolean =>
+  a.chapter === b.chapter && Math.abs(a.at - b.at) * (chapters[a.chapter]?.chars ?? 0) < SAME;
+
+/** The place [own] means, in this copy of the book. */
+export function ownPlace(chapters: Chapter[], own: OwnPlace): Place {
+  return placeOf(chapters, { md5: '', title: '', author: null, percent: 0, fraction: null, at: own.at, finished: false, href: own.href, spine: own.spine, progression: own.progression, file: '', device: null });
+}
+
+export const ownAt = (chapters: Chapter[], place: Place, at: number): OwnPlace =>
+  ({ href: chapters[place.chapter]?.path ?? '', spine: chapters[place.chapter]?.spine ?? 1, progression: place.at, at });
+
+const fromOf = (p: Progress): string => p.device ?? (/^progress-forma-/i.test(p.file) ? 'another computer' : 'the phone');
+
+export function offerOf(chapters: Chapter[], p: Progress): Offer {
+  return { place: placeOf(chapters, p), percent: p.percent, at: p.at, from: fromOf(p), key: [p.file, p.href, p.spine, p.progression, p.percent].join('|') };
+}
+
+/** What to open at. [others]: the readings of this book, the newest first (progressfile.ts). */
+export function onOpen(chapters: Chapter[], own: OwnPlace | null, others: Progress[]): Opening {
+  const mine = own ? ownPlace(chapters, own) : startOf(chapters);
+  const stay: Opening = { place: mine, went: null, ask: null };
+  const newest = others[0];
+  if (!newest || (own && newest.at <= own.at)) return stay;
+  const offer = offerOf(chapters, newest);
+  if (samePlace(chapters, offer.place, mine)) return stay;
+  // (The Reading app saves the first page with the time of now when a book is opened there for the first time: a place
+  // at the very start is only offered, so that a look on the phone does not take the computer back to page one.)
+  if (offer.place.chapter === firstOf(chapters) && offer.place.at < 0.01) return { place: mine, went: null, ask: offer };
+  return { place: offer.place, went: { offer, back: mine }, ask: null };
+}
+
+/** A book that is open at [here]: a reading of another device to offer, or null. [told]: the keys already offered or gone to. */
+export function whileOpen(chapters: Chapter[], own: OwnPlace | null, here: Place, others: Progress[], told: ReadonlySet<string>): Offer | null {
+  const newest = others[0];
+  if (!newest || (own && newest.at <= own.at)) return null;
+  const offer = offerOf(chapters, newest);
+  return told.has(offer.key) || samePlace(chapters, offer.place, here) ? null : offer;
+}
+
+/** The percent of [place] as words; '' for a book with nothing to count. */
+export function percentWords(chapters: Chapter[], place: Place): string {
+  const p = percentAt(chapters, place);
+  return p === null ? '' : `${p}%`;
+}
+
+export const canCount = (chapters: Chapter[]): boolean => readTo(chapters, startOf(chapters)) !== null;
+
+/** How long ago [at] was, in words. */
+export function ago(at: number, now: number): string {
+  const min = Math.floor((now - at) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  const days = daysBetween(dayOf(new Date(at)), dayOf(new Date(now)));
+  if (days === 0 || min < 6 * 60) return `${Math.floor(min / 60)} h ago`;
+  if (days === 1) return 'yesterday';
+  return days < 30 ? `${days} days ago` : dayOf(new Date(at));
+}

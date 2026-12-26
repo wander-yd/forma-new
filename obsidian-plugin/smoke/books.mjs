@@ -109,4 +109,109 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     same(trouble, [], 'no errors on the page');
     await page.close();
   });
+
+  await part('the book reader: pages, contents, find, text size (desktop)', async () => {
+    const { page, trouble, beyond } = await open(false);
+    const where = () => page.locator('.fn-book-where').textContent();
+    const heading = () => page.locator('.fn-book-name').textContent();
+    const seen = () => page.evaluate(() => window.reading.seen());
+    const saved = () => page.evaluate(() => JSON.parse(window.reading.kept.get('forma-book:m') ?? 'null'));
+    await page.evaluate(() => window.reading.read(true));
+    ok((await where()).startsWith('1 / ') && (await heading()) === 'The Clocks · One', 'opens at the start');
+    const pages = Number((await where()).split('/ ')[1].split(' ')[0]);
+    ok(pages > 3, `the first chapter has several pages (${pages})`);
+    same([await saved(), (await seen()).cut], [null, 0], 'looking keeps nothing, and no line is cut');
+    const first = (await seen()).ids;
+
+    await page.keyboard.press('ArrowRight');
+    const second = await seen();
+    ok((await where()).startsWith('2 / ') && second.cut === 0 && !second.ids.includes(first[2]), 'the right arrow turns the page');
+    ok((await saved()).progression > 0, 'and the place is kept on the device');
+    await page.keyboard.press('Space');
+    ok((await where()).startsWith('3 / '), 'Space turns');
+    await page.keyboard.press('Shift+Space');
+    ok((await where()).startsWith('2 / '), 'Shift+Space turns back');
+    await page.mouse.move(300, 300);
+    await page.mouse.wheel(0, 120);
+    ok((await where()).startsWith('3 / '), 'one roll of the wheel is one page');
+    await page.locator('[data-book="prev"]').click();
+    ok((await where()).startsWith('2 / '), 'the arrow button turns back');
+
+    for (let i = 2; i < pages; i++) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    ok((await heading()).endsWith('Two') && (await where()).startsWith('1 / '), 'past the last page is the next chapter');
+    await page.keyboard.press('ArrowLeft');
+    ok((await heading()).endsWith('One') && (await where()).startsWith(`${pages} / ${pages}`), 'and back to the last page of the one before');
+
+    await page.locator('[data-book="contents"]').click();
+    await page.locator('.fn-book-line', { hasText: 'Three' }).click();
+    ok((await heading()).endsWith('Three') && (await where()).startsWith('1 / '), 'a line of the contents goes there');
+
+    await page.keyboard.press('Control+f');
+    await page.locator('.fn-book-panel input').fill('lighthouse');
+    await page.locator('.fn-book-line mark').first().waitFor();
+    same(await page.locator('.fn-book-note').textContent(), '1 found.', 'found once, across two elements');
+    await page.locator('.fn-book-line').first().click();
+    ok((await heading()).endsWith('Two') && (await seen()).ids.includes('2-40'), 'the page with the words is shown');
+    same(await page.evaluate(() => [...CSS.highlights.values()].map((h) => [...h].map(String).join(''))), ['lighthouse'], 'and they are marked');
+
+    await page.locator('[data-book="size"]').click();
+    const before = await where();
+    for (let i = 0; i < 4; i++) await page.locator('[data-book="larger"]').click();
+    ok((await where()) !== before && (await seen()).cut === 0 && (await page.evaluate(() => window.reading.kept.get('forma-book-size'))) === '1.75', 'larger text makes more pages, and the size is kept');
+    await page.keyboard.press('Escape');
+
+    await page.evaluate(() => window.reading.read());
+    ok((await heading()).endsWith('Three'), 'opened again, it is at the last page turned or line of contents (not where a search looked)');
+    same([trouble, beyond], [[], []], 'no errors, nothing asked of the web');
+    await page.close();
+  });
+
+  await part('the book reader: the phone, links and notes (desktop)', async () => {
+    const { page, trouble } = await open(false);
+    const bar = () => page.locator('.fn-book-bar').textContent();
+    const heading = () => page.locator('.fn-book-name').textContent();
+    await page.evaluate(async () => { await window.reading.read(true); window.reading.phoneRead(2, 0.5); await window.reading.read(); });
+    ok((await heading()).endsWith('Two') && (await bar()).startsWith('From the phone: 50%') && (await bar()).includes('Back to start'), 'opens where the phone stopped, with the way back');
+    same(await page.evaluate(() => window.reading.kept.size), 0, 'going there is no reading: nothing is kept');
+    await page.locator('[data-book="back"]').click();
+    ok((await heading()).endsWith('One') && (await bar()).includes('Go there'), 'Back returns, and the way there stays offered');
+    await page.locator('[data-book="go"]').click();
+    ok((await heading()).endsWith('Two'), 'Go there goes');
+    await page.locator('[data-book="dismiss"]').click();
+    ok(!(await page.locator('.fn-book-bar').isVisible()), 'and the bar can be closed');
+
+    await page.keyboard.press('ArrowRight');
+    await page.evaluate(async () => { window.reading.phoneRead(3, 0.5, -1000); await window.reading.check(); });
+    ok((await heading()).endsWith('Two') && (await bar()).startsWith('On the phone:') && (await bar()).includes('Three'), 'a newer place while the book is open is only offered');
+    await page.locator('[data-book="go"]').click();
+    ok((await heading()).endsWith('Three'), 'until it is asked for');
+
+    await page.evaluate(() => window.reading.read(true));
+    await page.getByRole('link', { name: 'the web' }).click();
+    same(await page.evaluate(() => window.reading.webs), ['https://a.example/x'], 'a web link is handed to the app, which asks');
+    await page.getByRole('link', { name: 'a note' }).click();
+    ok((await heading()).endsWith('Three') && (await page.locator('aside').isVisible()) && (await page.evaluate(() => window.reading.seen().ids.includes('The'))), 'a link to a hidden note shows it, on its page');
+    same(trouble, [], 'no errors on the page');
+    await page.close();
+  });
+
+  await part('the book reader: a chapter with pictures (desktop)', async () => {
+    const { page, trouble } = await open(false);
+    const where = () => page.locator('.fn-book-where').textContent();
+    const loaded = () => page.evaluate(() => Promise.all([...document.querySelectorAll('.fn-book-flow img')].map((i) => i.decode().catch(() => {}))).then(() => new Promise((r) => { setTimeout(r, 100); })));
+    await page.evaluate(() => window.reading.read(true, true));
+    await loaded();
+    await page.locator('[data-book="contents"]').click();
+    await page.locator('.fn-book-line', { hasText: 'Two' }).click();
+    await page.keyboard.press('ArrowLeft'); // (the pictures of the chapter are loaded again, after the page is turned)
+    await loaded();
+    const left = await where();
+    ok(left.split(' ')[0] === left.split(' ')[2], `the last page of the chapter before (${left})`);
+    await page.evaluate(() => window.reading.read(false, true));
+    await loaded();
+    same(await where(), left, 'opened again, the same page, though the pictures came after the turn');
+    same(trouble, [], 'no errors on the page');
+    await page.close();
+  });
 }

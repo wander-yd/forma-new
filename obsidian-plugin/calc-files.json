@@ -38,6 +38,8 @@
     "src/books/book.samples.ts",
     "src/books/clean.ts",
     "src/books/epub.ts",
+    "src/books/find.ts",
+    "src/books/follow.ts",
     "src/books/markup.ts",
     "src/books/md5.ts",
     "src/books/percent.ts",

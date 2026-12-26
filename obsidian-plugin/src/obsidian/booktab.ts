@@ -1,0 +1,94 @@
+// Obsidian's side of the book reader (books/reader.ts, docs/design/read-books.md): the tab beside the space, the bytes of
+// the book, and where the progress files are read from. Only reads: neither the book nor a progress file is ever written.
+
+import type { App, TFile } from 'obsidian';
+import type { Files } from '../core/files';
+import type { IconFn } from '../core/platform';
+import { type Book, openBook } from '../books/epub';
+import { md5 as md5Of } from '../books/md5';
+import { type Progress, findReading, readProgress } from '../books/progressfile';
+import { BookReader } from '../books/reader';
+import { BookError, bookTooBig, bookTroubleText } from '../books/zip';
+import type { KeyValue } from '../space/viewmemory';
+import { plainDialogs } from '../ui/dialogs';
+import { diskReading, vaultReading } from './books';
+import { type NodeSide, obsidianFileOut, pageNodeSide } from './fileout';
+
+export const BOOK_VIEW = 'forma-book-view';
+export const isBook = (path: string): boolean => /\.epub$/i.test(path);
+
+/** What a book tab needs of the plugin (main.ts). */
+export interface BookSetup {
+  /** What this device keeps: the place in each book, the text size. */
+  kept: KeyValue;
+  /** The folder the phone syncs books with, as set on this device; '' when none is. */
+  folder(): string;
+  notice(message: string): void;
+}
+
+/** Shows the book at [path] beside what is shown now: the tab it has already, else with the other books, else a new split. */
+export async function openBookBeside(app: App, path: string): Promise<void> {
+  const open = app.workspace.getLeavesOfType(BOOK_VIEW);
+  const same = open.find((l) => (l.getViewState().state as { file?: unknown } | undefined)?.file === path);
+  if (same) {
+    app.workspace.setActiveLeaf(same, { focus: true });
+    return;
+  }
+  if (open[0]) app.workspace.setActiveLeaf(open[0]);
+  const leaf = open[0] ? app.workspace.getLeaf('tab') : app.workspace.getLeaf('split', 'vertical');
+  await leaf.setViewState({ type: BOOK_VIEW, state: { file: path }, active: true });
+}
+
+/** The folder a person typed: without the quotes "Copy as path" puts round it, and without a slash at its end. */
+export const cleanFolder = (typed: string): string => typed.trim().replace(/^"(.*)"$/, '$1').trim().replace(/(.)[\\/]+$/, '$1');
+
+/** What the progress files say about the book at [path] (its [md5]), the newest first. [books]: the Books folder setting. */
+export async function bookReadings(app: Pick<App, 'vault'>, node: NodeSide, path: string, books: string, md5: string, now: number): Promise<Progress[]> {
+  const vault = vaultReading(app.vault.adapter);
+  let files = vault;
+  // The folder of the book, or one above it; else the Books folder.
+  let folder = await findReading(vault, path.slice(0, Math.max(0, path.lastIndexOf('/'))));
+  const set = cleanFolder(books);
+  if (folder === null && set !== '') {
+    const disk = /^(?:[a-z]:|\\\\|\/)/i.test(set) ? diskReading(node) : null;
+    if (disk) { files = disk; folder = await findReading(disk, set); }
+    // (Not on the disk, or written for the vault: "/Books" can be either.)
+    if (folder === null) { files = vault; folder = await findReading(vault, set.replace(/\\/g, '/').replace(/^\/+/, '')); }
+  }
+  return folder === null ? [] : (await readProgress(files, folder, now)).get(md5) ?? [];
+}
+
+/** Puts the book of [file] into [root]. Null when it cannot be shown: then [root] says why. */
+export async function showBook(root: HTMLElement, app: App, files: Files, file: TFile, setup: BookSetup, icon: IconFn, gone: () => boolean): Promise<BookReader | null> {
+  const say = (words: string): null => {
+    const p = root.ownerDocument.createElement('p');
+    p.textContent = words;
+    p.style.padding = '24px';
+    root.append(p);
+    return null;
+  };
+  let book: Book, md5: string;
+  try {
+    if (bookTooBig(file.stat.size, false)) return say(bookTroubleText('toobig'));
+    const bytes = new Uint8Array(await app.vault.readBinary(file));
+    if (gone()) return null;
+    book = openBook(bytes, false);
+    md5 = md5Of(bytes);
+  } catch (e) {
+    if (gone()) return null;
+    return say(e instanceof BookError ? e.message : 'Forma: this book could not be opened.');
+  }
+  const node = pageNodeSide(), win = (): Window => root.ownerDocument.defaultView!;
+  const reader = new BookReader(root, book, md5, {
+    kept: setup.kept,
+    readings: () => bookReadings(app, node, file.path, setup.folder(), md5, Date.now()),
+    icon,
+    web: (url) => {
+      void plainDialogs(root.ownerDocument).confirm(`Open this address in the browser?\n${url}`, 'Open').then((yes) => { if (yes) win().open(url, '_blank'); });
+    },
+    elsewhere: () => { void obsidianFileOut(app, files, false, node).openDefault(file.path).then((ok) => { if (!ok) setup.notice('Forma: could not open the file.'); }); },
+    now: () => Date.now(),
+  });
+  await reader.start();
+  return reader;
+}

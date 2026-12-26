@@ -35,6 +35,8 @@ import { openPitch } from './pitch/screen';
 import type { PdfService } from './attach/pdfreads';
 import { plainDialogs } from './ui/dialogs';
 import { FormaKeys, isTypingPlace, registerViewKeys } from './obsidian/keys';
+import { BOOK_VIEW, type BookSetup, openBookBeside, showBook } from './obsidian/booktab';
+import type { BookReader } from './books/reader';
 
 export const VIEW_TYPE = 'xmind-trial-view';
 
@@ -94,6 +96,8 @@ export class XmindView extends FileView {
       },
       sizes,
       pdfs,
+      // A book opens beside the space (desktop). A phone hands it to the Reading app (step E3).
+      readBook: Platform.isMobile ? undefined : (path) => { void openBookBeside(this.app, path); },
       // The page list's rename and delete: Obsidian's own (links follow a rename; a delete asks and trashes as the person set).
       fileOps: new ObsidianFiles(this.app.vault, this.app.fileManager),
       file: () => this.file,
@@ -392,5 +396,51 @@ export class OutlineView extends ItemView {
         own.showFloating();
       },
     };
+  }
+}
+
+/** An EPUB, read in a tab of its own (docs/design/read-books.md). The reader is src/books/reader.ts; this gives it the file. */
+export class BookView extends FileView {
+  private reader: BookReader | null = null;
+  /** Counts the files this tab was given: what is still being read for an earlier one is dropped. */
+  private loads = 0;
+
+  constructor(leaf: WorkspaceLeaf, private readonly setup: BookSetup) {
+    super(leaf);
+  }
+
+  getViewType(): string { return BOOK_VIEW; }
+  getDisplayText(): string { return this.file?.basename ?? 'Book'; }
+  getIcon(): string { return 'book-open'; }
+  canAcceptExtension(ext: string): boolean { return ext === 'epub'; }
+
+  async onOpen(): Promise<void> {
+    // Back to the tab, or to the window: has the phone read on?
+    this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
+      if (leaf !== this.leaf) return;
+      this.reader?.focus();
+      void this.reader?.check();
+    }));
+    this.registerDomEvent(this.contentEl.ownerDocument.defaultView!, 'focus', () => { void this.reader?.check(); });
+  }
+
+  async onLoadFile(file: TFile): Promise<void> {
+    const load = ++this.loads, gone = (): boolean => load !== this.loads;
+    this.drop();
+    const reader = await showBook(this.contentEl, this.app, new ObsidianFiles(this.app.vault), file, this.setup, setIcon, gone);
+    if (gone()) { reader?.destroy(); return; }
+    this.reader = reader;
+    if (this.app.workspace.getActiveViewOfType(BookView) === this) reader?.focus();
+  }
+
+  async onUnloadFile(): Promise<void> {
+    this.loads++;
+    this.drop();
+  }
+
+  private drop(): void {
+    this.reader?.destroy();
+    this.reader = null;
+    this.contentEl.empty();
   }
 }
