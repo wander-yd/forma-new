@@ -50,11 +50,11 @@ for (let round = 0; round < 400 * MUCH; round++) {
 
 // ------------------------------------------------------------ edits
 
-interface Plain { steps: Map<string, { words: string; shape: string; group: string }>; lines: { from: string; to: string; words: string }[] }
+interface Plain { steps: Map<string, { words: string; shape: string; group: string }>; lines: { from: string; to: string; words: string; hidden: boolean }[] }
 const group = (f: Flow, id: string): string => (f.facts.groups.find((g) => g.holds.has(id))?.fact.id as string | undefined) ?? '';
 const plain = (f: Flow): Plain => ({
   steps: new Map(f.steps.map((s) => [s.id, { words: s.words, shape: s.shape, group: group(f, s.id) }])),
-  lines: f.lines.map(({ from, to, words }) => ({ from, to, words })),
+  lines: f.lines.map(({ from, to, words, hidden }) => ({ from, to, words, hidden })),
 });
 const sorted = (p: Plain): unknown => ({ steps: [...p.steps].sort(([a], [b]) => (a < b ? -1 : 1)), lines: p.lines });
 
@@ -134,7 +134,7 @@ for (let round = 0; round < 500 * MUCH; round++) {
     let r: FlowEdit, touched: string[] = [id];
     if (what === 'next') r = nextStep(f, id, words, shape);
     else if (what === 'beside') r = besideStep(f, id, words, shape);
-    else if (what === 'connect') { const to = pick(f.steps).id; r = connect(f, id, to); touched = []; if ('code' in r) was.lines.push({ from: id, to, words: '?' }); }
+    else if (what === 'connect') { const to = pick(f.steps).id; r = connect(f, id, to); touched = []; if ('code' in r) was.lines.push({ from: id, to, words: '?', hidden: false }); }
     else if (what === 'words') { r = setStepWords(f, id, words); was.steps.get(id)!.words = words; }
     else if (what === 'shape') { r = setShape(f, id, shape); was.steps.get(id)!.shape = shape; }
     else if (what === 'line' || what === 'cut') {
@@ -145,18 +145,19 @@ for (let round = 0; round < 500 * MUCH; round++) {
     } else if (what === 'turn') { r = setDirection(f, pick(['LR', 'TD', 'RL', 'BT'] as const)); touched = []; }
     else {
       r = removeStep(f, id);
-      const into = was.lines.filter((l) => l.to === id), out = was.lines.filter((l) => l.from === id);
+      const into = was.lines.filter((l) => l.to === id && !l.hidden), out = was.lines.filter((l) => l.from === id && !l.hidden);
       was.steps.delete(id);
       was.lines = was.lines.filter((l) => l.from !== id && l.to !== id);
       if (into.length === 1 && out.length === 1 && into[0] !== out[0] && into[0].from !== out[0].to) {
-        const join = { from: into[0].from, to: out[0].to, words: into[0].words || out[0].words };
-        if (!was.lines.some((l) => l.from === join.from && l.to === join.to && l.words === join.words)) was.lines.push(join);
+        const join = { from: into[0].from, to: out[0].to, words: into[0].words || out[0].words, hidden: false };
+        if (!was.lines.some((l) => l.from === join.from && l.to === join.to && l.words === join.words && !l.hidden)) was.lines.push(join);
         touched.push(join.from, join.to);
       }
     }
     const why = `round ${round}, ${what} ${id} ${index} ${JSON.stringify(words)} ${shape}\n${code}\n=>\n${'code' in r ? r.code : r.no}`;
     if ('no' in r) {
-      assert.notEqual(r.no, 'code', why);
+      // (The one edit left to the code: a line with a name or colour of its own that would have to leave its group.)
+      if (!(what === 'remove' && /subgraph/.test(code) && /e\d@|linkStyle \d/.test(code))) assert.notEqual(r.no, 'code', why);
       continue;
     }
     const g: Flow | null = readFlow(r.code, parse);

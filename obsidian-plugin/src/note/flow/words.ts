@@ -20,14 +20,16 @@ export function labelOf(words: string, markdown = false, near = ''): string {
   return s.replace(/\n/g, '<br>') || ' ';
 }
 
-const NAMED: Record<string, string> = { quot: '"', apos: "'", amp: '&', lt: '<', gt: '>', nbsp: ' ', num: '#', semi: ';', colon: ':', grave: '`', lpar: '(', rpar: ')', lsqb: '[', rsqb: ']', lcub: '{', rcub: '}', lbrace: '{', rbrace: '}', vert: '|', bsol: '\\', sol: '/', percnt: '%', dollar: '$' };
+const NAMED = new Map(Object.entries({ quot: '"', apos: "'", amp: '&', lt: '<', gt: '>', nbsp: ' ', num: '#', semi: ';', colon: ':', grave: '`', lpar: '(', rpar: ')', lsqb: '[', rsqb: ']', lcub: '{', rcub: '}', lbrace: '{', rbrace: '}', vert: '|', bsol: '\\', sol: '/', percnt: '%', dollar: '$',
+  rarr: '→', larr: '←', uarr: '↑', darr: '↓', harr: '↔', rArr: '⇒', ndash: '–', mdash: '—', hellip: '…', bull: '•', middot: '·', times: '×', divide: '÷', plusmn: '±', deg: '°', le: '≤', ge: '≥', ne: '≠', infin: '∞', copy: '©', reg: '®', trade: '™', euro: '€', pound: '£', check: '✓', cross: '✗', hearts: '♥',
+}));
 
-/** A character's code, as its character; a name that is not known stays as it was written. */
-function decoded(s: string): string {
+/** Characters' codes, as the characters. [strange] hears of a name that is not known here (the drawer may know it). */
+function decoded(s: string, strange: () => void): string {
   // The drawer hands #35; on as "fl-ligature, degree(s), 35, pilcrow, sharp s" (Mermaid does the same inside).
   return s.replace(/\ufb02\u00b0(\u00b0?)(\w+)\u00b6\u00df/g, (_, n: string, name: string) => `&${n ? '#' : ''}${name};`)
     .replace(/&(?:#(\d+)|#[xX]([0-9a-fA-F]+)|(\w+));/g, (all, dec?: string, hex?: string, name?: string) => {
-      if (name) return NAMED[name] ?? all;
+      if (name) { const c = NAMED.get(name); if (c === undefined) strange(); return c ?? all; }
       const n = dec ? Number(dec) : parseInt(hex!, 16);
       return n > 0 && n <= 0x10ffff && (n < 0xd800 || n > 0xdfff) ? String.fromCodePoint(n) : all;
     });
@@ -37,10 +39,11 @@ const TAG = /<\/?(?:[a-z][\w-]*|[BIU])(?:\s[^<>]*)?\/?>/g;
 
 /**
  * The words of a label as the drawer read it, a line break as one. [formatted]: it holds more than words (bold, a tag,
- * an icon, a formula), which typing plain words over it would lose.
+ * an icon, a formula, a character by a name not known here), which typing plain words over it would lose.
  */
 export function readLabel(raw: string, markdown: boolean): { words: string; formatted: boolean } {
   const lines = raw.replace(/<br\s*\/?>|\\n/gi, '\n');
-  const formatted = lines.search(TAG) >= 0 || /\bfa[bklrs]?:fa-|\$\$.+?\$\$/.test(lines) || (markdown && /[*_`~]|\]\(|^\s*(?:[-+>#]|\d+[.)])\s/m.test(lines));
-  return { words: tidy(decoded(lines.replace(TAG, ''))), formatted };
+  let formatted = lines.search(TAG) >= 0 || /\bfa[bklrs]?:fa-|\$\$.+?\$\$/.test(lines) || (markdown && /[*_`~]|\]\(|^\s*(?:[-+>#]|\d+[.)])\s/m.test(lines));
+  const words = tidy(decoded(lines.replace(TAG, ''), () => { formatted = true; }));
+  return { words, formatted };
 }

@@ -49,6 +49,7 @@ assert.equal(code(nextStep(flow('flowchart TD\n  A'), 'A')), 'flowchart TD\n  A\
   assert.equal(second('是'), '否');
   assert.equal(second('Paid'), '', 'answers of its own');
 }
+assert.equal(done(nextStep(flow('flowchart TD\n  A{x} -->|constructor| B'), 'A')).line, 1);
 // Enter: another way out of the step before.
 assert.equal(code(besideStep(flow(BASE), 'C')), `${BASE}\n  B --> NEW[" "]`);
 assert.equal(code(besideStep(flow(BASE), 'B')), `${BASE}\n  A --> NEW[" "]`);
@@ -101,8 +102,12 @@ const swap = (from: string, to: string, all = RICH): string => { assert.ok(all.i
 
   // A step goes with its style, class and link. (One before it, one after it: they are joined.)
   assert.equal(code(removeStep(f, 'A')), swap('    A[Start] --> B & C\n', '').replace('0,2', '0').replace('linkStyle 6', 'linkStyle 4').replace('    style A fill:#f9f,stroke:#333\n', '').replace('class A,F', 'class F').replace('\n    click A "https://example.org" "Go"', ''));
-  assert.equal(code(removeStep(f, 'F')), swap('        E e1@==> F\n', '').replace('    F -.-> G:::big\n', '    G:::big\n').replace('class A,F', 'class A').replace('    e1@{ animate: true }\n', '').replace('    linkStyle 6 stroke:blue\n', '')
-    .concat('\n    E ==> G'), 'E is in the group and G is not: the new line is outside');
+  // E is in the group and G is not, so they are joined by a new line outside: the name and colour of the old one cannot go along.
+  assert.equal(no(removeStep(f, 'F')), 'code');
+  assert.equal(no(removeStep(flow('flowchart TD\n  subgraph g\n    A --> B\n  end\n  B --> C\n  linkStyle 0 stroke:red'), 'B')), 'code');
+  assert.equal(code(removeStep(flow('flowchart TD\n  subgraph g\n    A ==> B\n  end\n  B --> C\n  linkStyle 1 stroke:red'), 'B')), 'flowchart TD\n  subgraph g\n    A\n  end\n  A ==> C');
+  const calm = RICH.replace('e1@==>', '==>').replace('    e1@{ animate: true }\n', '');
+  assert.equal(code(removeStep(flow(calm), 'F')), swap('        E ==> F\n', '', calm).replace('    F -.-> G:::big\n', '    G:::big\n').replace('class A,F', 'class A').replace('    linkStyle 6 stroke:blue\n', '').concat('\n    E ==> G'));
 }
 
 // ------------------------------------------------------------ taking away
@@ -123,6 +128,17 @@ assert.equal(code(removeLine(flow('flowchart TD\n  A --> B\n  B --> C'), 1)), 'f
 
 // A class counts only for steps named above it: the name stays there.
 assert.equal(code(removeLine(flow('flowchart TD\n  A --> B\n  class A big\n  A --> C'), 0)), 'flowchart TD\n  A\n  B\n  class A big\n  A --> C');
+
+// A line that is not drawn (~~~ only places steps) is no line to whoever clicks.
+{
+  const f = flow('flowchart TD\n  A{x} ~~~ B\n  B --> C');
+  assert.deepEqual(f.lines.map((l) => l.hidden), [true, false]);
+  assert.equal(code(connect(f, 'A', 'B')), 'flowchart TD\n  A{x} ~~~ B\n  B --> C\n  A -->|"Yes"| B');
+  assert.equal(code(nextStep(f, 'A')), 'flowchart TD\n  A{x} ~~~ B\n  B --> C\n  A -->|"Yes"| NEW[" "]');
+  assert.equal(no(besideStep(f, 'B')), 'same');
+  assert.equal(code(removeStep(f, 'B')), 'flowchart TD\n  A{x}\n  C');
+  assert.equal(code(removeStep(flow('flowchart TD\n  A --> B --> C\n  B ~~~ D\n  A ~~~ C'), 'B')), 'flowchart TD\n  A --> C\n  D\n  A ~~~ C');
+}
 
 // Words of a line, however it is written.
 const words = (l: string, w: string): string => code(setLineWords(flow(`flowchart TD\n  ${l}`), 0, w)).slice(15);
@@ -149,6 +165,8 @@ for (const label of ['"<b>Bold</b> one"', '"`**Bold** one`"', '"fa:fa-car Car"',
   assert.equal(no(setLineWords(f, 0, 'x')), 'formatted', label);
 }
 assert.deepEqual(flow('flowchart TD\n  A["one<br/>two &amp; #35;3 #9829;"]').steps[0].words, 'one\ntwo & #3 ♥');
+assert.deepEqual(flow('flowchart TD\n  A["a &rarr; b"]').steps[0], { id: 'A', shape: 'step', words: 'a → b', formatted: false });
+assert.equal(no(setStepWords(flow('flowchart TD\n  A["a &Omega; b"]'), 'A', 'x')), 'formatted', 'a character by a name not known here');
 assert.equal(code(setStepWords(flow('flowchart TD\n  A["`plain`"]'), 'A', 'x')), 'flowchart TD\n  A["x"]');
 // A comment in the middle of what would be written again: left to the code.
 assert.equal(no(removeLine(flow('flowchart TD\n  A -->\n %% why\n  B --> C'), 0)), 'code');

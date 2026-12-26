@@ -13,8 +13,8 @@ export type { FlowParser, Shape } from './model';
 
 /** A step as shown. [formatted]: its words hold bold, an icon, … that typing over them would lose. */
 export interface FlowStep { id: string; words: string; formatted: boolean; shape: Shape | 'other' }
-/** A line. [id]: what the drawing calls it (data-id). Its number here is what the edits take. */
-export interface FlowLine { id: string; from: string; to: string; words: string; formatted: boolean }
+/** A line. [id]: what the drawing calls it (data-id). [hidden]: `~~~`, which only places steps. Its number here is what the edits take. */
+export interface FlowLine { id: string; from: string; to: string; words: string; formatted: boolean; hidden: boolean }
 export type FlowDirection = 'LR' | 'TD' | 'RL' | 'BT';
 
 /** A flowchart that can be changed by clicking. */
@@ -62,7 +62,7 @@ export function readFlow(code: string, parse: FlowParser): Flow | null {
     code, scan, facts, parse,
     direction: way as FlowDirection,
     steps: [...model.nodes.values()].filter((n) => !facts.steps.get(n.id)!.group).map((n) => ({ id: n.id, shape: shapeOf(n), ...readLabel(n.text ?? '', n.labelType === 'markdown') })),
-    lines: model.edges.map((e) => ({ id: e.id ?? '', from: e.start, to: e.end, ...readLabel(e.text, e.labelType === 'markdown') })),
+    lines: model.edges.map((e) => ({ id: e.id ?? '', from: e.start, to: e.end, hidden: e.stroke === 'invisible', ...readLabel(e.text, e.labelType === 'markdown') })),
   };
 }
 
@@ -166,13 +166,13 @@ export function newFlow(words = ''): { code: string; step: string } {
   return { code: `flowchart TD\n  ${step}["${labelOf(words)}"]`, step };
 }
 
-const OTHER: Record<string, string> = { yes: 'No', no: 'Yes', 是: '否', 否: '是' };
+const OTHER = new Map([['yes', 'No'], ['no', 'Yes'], ['是', '否'], ['否', '是']]);
 
 /** What the next line out of [from] says by itself: Yes, then No, out of a decision; nothing out of any other step. */
 function answer(flow: Flow, from: string): string {
-  const out = flow.lines.filter((l) => l.from === from);
+  const out = flow.lines.filter((l) => l.from === from && !l.hidden);
   if (flow.steps.find((s) => s.id === from)?.shape !== 'decision' || out.length > 1) return '';
-  return out.length === 0 ? 'Yes' : OTHER[out[0].words.toLowerCase()] ?? '';
+  return out.length === 0 ? 'Yes' : OTHER.get(out[0].words.toLowerCase()) ?? '';
 }
 
 /** Puts a new step after [from], in group [block]. */
@@ -203,14 +203,14 @@ export function nextStep(flow: Flow, from: string, words = '', shape: Shape = 's
 
 /** Enter: one more way out of the step before [step]. A first step has none before it: 'same'. */
 export function besideStep(flow: Flow, step: string, words = '', shape: Shape = 'step'): FlowEdit {
-  const before = flow.lines.find((l) => l.to === step && l.from !== step && has(flow, l.from));
+  const before = flow.lines.find((l) => l.to === step && l.from !== step && !l.hidden && has(flow, l.from));
   return before ? addAfter(flow, before.from, blockOf(flow, step), words, shape) : NO.same;
 }
 
 /** A line from [from] to [to]. There is one already, or it is the same step: 'same'. */
 export function connect(flow: Flow, from: string, to: string): FlowEdit {
   if (!has(flow, from) || !has(flow, to)) return NO.code;
-  if (from === to || flow.lines.some((l) => l.from === from && l.to === to)) return NO.same;
+  if (from === to || flow.lines.some((l) => l.from === from && l.to === to && !l.hidden)) return NO.same;
   const says = answer(flow, from), line = newLine(flow, -1, arrowTo(from, says, to)), index = numberAt(flow.scan, line.from);
   return written(flow, [line, ...renumbered(flow, (n) => (n >= index ? n + 1 : n))], (was, now) => {
     const l = fresh(now, index, from, to, says);
@@ -401,16 +401,18 @@ export function removeLine(flow: Flow, index: number): FlowEdit {
 export function removeStep(flow: Flow, id: string): FlowEdit {
   if (!has(flow, id)) return NO.code;
   const { scan, lines } = flow, touch = scan.edges.filter((e) => e.a.id === id || e.b.id === id);
-  const into = touch.filter((e) => e.b.id === id), out = touch.filter((e) => e.a.id === id);
+  const seen = touch.filter((e) => !lines[e.index].hidden), into = seen.filter((e) => e.b.id === id), out = seen.filter((e) => e.a.id === id);
   // The line that stays is the one with words (the Yes of a decision); with none, or both, the one that came in.
   let join: Rewrite['turned'];
   if (into.length === 1 && out.length === 1 && into[0] !== out[0] && into[0].a.id !== out[0].b.id) {
     const edge = !lines[into[0].index].words && lines[out[0].index].words ? out[0] : into[0];
     const from = into[0].a.id, to = out[0].b.id, { words } = lines[edge.index];
-    if (!lines.some((l) => l.from === from && l.to === to && l.words === words)) {
+    if (!lines.some((l) => l.from === from && l.to === to && l.words === words && !l.hidden)) {
       const other = edge === into[0] ? to : from, { block } = scan.statements.find((s) => s.edges.includes(edge))!;
       if (block >= 0 && blockOf(flow, other) !== block) {
         // A name written in a group takes its step into it: the two are joined outside first, and then the step goes.
+        // (A name or a colour of its own could not go along: Mermaid wants those below the line they are about.)
+        if (edge.named || scan.linkStyles.some((l) => flow.code.slice(l.numbers.from, l.numbers.to).split(',').includes(String(edge.index)))) return NO.code;
         const line = newLine(flow, -1, `${from} ${flow.code.slice(edge.arrow.from, edge.arrow.to)} ${to}`);
         const joined = written(flow, [line], (was, now) => {
           const l = now.lines[lines.length];
