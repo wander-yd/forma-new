@@ -852,6 +852,31 @@ for (const [mine, his] of [
   t.edit(0, (s) => { linesOf(s)[0].formaLine = { color: 1 }; }); t.edit(0, drop('b2'));
   assert.deepEqual(lines(t.settle()), ['l1 a1-b2 BEN words']);
 }
+{ // Deleted, and put back in part: what somebody wrote in the rest, not knowing, brings that back too.
+  const t = table();
+  t.edit(1, title('b12', 'WORDS'));
+  const b = clone(get(t.who(0).sheet, 'b'));
+  t.edit(0, drop('b')); b.children = { attached: [node('b1')] };
+  t.edit(0, (s) => { s.rootTopic.children!.attached!.push(b); });
+  t.send(0); t.send(0); t.send(1);
+  const s = t.settle();
+  assert.deepEqual([kids(s, 'b'), kids(s, 'b1'), get(s, 'b12').title], [['b1'], ['b12'], 'WORDS']);
+}
+// Put back with other words: who deletes it and did not see those, does not. Put back as it was: it goes.
+for (const words of [true, false]) {
+  const t = table(), a1 = clone(get(t.who(0).sheet, 'a1'));
+  t.edit(1, drop('a1')); t.edit(0, drop('a1')); t.edit(0, (s) => { const l = [...kidsOf(get(s, 'a'), 'attached')]; l.unshift(words ? { ...a1, title: 'NEW' } : a1); get(s, 'a').children = { attached: l }; });
+  t.send(0); t.send(0); t.send(1);
+  assert.equal(find(t.settle(), 'a1')?.title, words ? 'NEW' : undefined);
+}
+{ // Each one deleted out of the next, thousands: a change in the first brings back what it can, and nothing stops.
+  const room = new Room(withFloats()), at = { l: 'attached', after: null, before: null } as const;
+  const ops = Array.from({ length: 4000 }, (_, i): Op[] => [{ k: 'put', id: `x${i}`, f: {}, p: 'r', ...at }, ...(i ? [{ k: 'move', id: `x${i - 1}`, p: `x${i}`, ...at }, { k: 'del', id: `x${i - 1}` }] as Op[] : [])]).flat();
+  room.do({ by: 'eve', c: 1, seen: 0, n: 1, ops: [...ops, { k: 'del', id: 'x3999' }] });
+  room.do({ by: 'ann', c: 1, seen: 0, n: 2, ops: [{ k: 'set', id: 'x0', at: ['title'], v: 'back' }] });
+  assert.equal(room.topic('x0')?.title, 'back');
+  whole(room.copy().sheet, 'deleted out of each other');
+}
 { // Very many Boundaries at once do not stop the page.
   const s = withFloats(), room = new Room(s), many = 3000, from = Date.now();
   room.do({ by: 'eve', c: 1, seen: 0, n: 1, ops: Array.from({ length: many }, (_, i) => ({ k: 'put', id: `m${i}`, f: { boundaries: [{ id: `g${i}`, range: 'master' }] }, p: 'c', l: 'attached', after: null, before: null } as Op)) });

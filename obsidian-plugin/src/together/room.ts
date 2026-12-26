@@ -12,7 +12,7 @@
 
 import type { RawSheet, RawTopic } from '../xmind';
 import { bracketsOn, endsAlong, lineKey, linesOf, putAwayIn } from '../connectors';
-import { type Change, type Json, type List, type Numbered, type Op, type Place, DEEPEST, LISTS, MEMBERS, NO_FIELD, ROUNDS, fieldsOf, isObject, isOp, isRound, kidsOf, listed, nameOf, same, shapeOf, withOne } from './change';
+import { type Change, type Json, type List, type Numbered, type Op, type Place, DEEPEST, LISTS, MEMBERS, NO_FIELD, ROUNDS, fieldsOf, isObject, isOp, isRound, alike, kidsOf, listed, nameOf, same, shapeOf, withOne } from './change';
 
 /** Who changed something last, with which number. */
 export interface Mark { n: number; by: string }
@@ -177,7 +177,10 @@ export class Room {
         if (was) this.marks.set(op.id, new Map(was.marks)); else this.marks.delete(op.id);
         // (Where it was: nobody gave it another place.)
         this.hang({ id: op.id, ...this.fresh(listed(fieldsOf(op.f), op.id), c.by, c.seen) }, op, was && was.p === op.p && was.l === op.l ? null : c);
-        for (const x of bracketsOn(this.topic(op.id)!)) this.claims.set(x, op.id);
+        const now = this.topic(op.id)! as Json;
+        // (It is there again with other words: that is a change of them.)
+        if (was) for (const k of new Set([...Object.keys(was.f), ...Object.keys(fieldsOf(now))])) if (!alike(was.f[k], now[k])) this.mark(op.id, k, c);
+        for (const x of bracketsOn(now as RawTopic)) this.claims.set(x, op.id);
         this.back = true;
         this.swept = false;
         // (Somebody takes back that it was deleted.)
@@ -497,16 +500,28 @@ export class Room {
   /** [c] changes the deleted Node [id] and did not know that it was: all that was deleted with it is there again. Whether it is. */
   private comeBack(id: string, c: Numbered): boolean {
     if (!this.unseen(id, c)) return false;
-    this.revive(this.gone.get(id)!.as, c);
+    this.revive(this.topOf(id), c);
     return this.has(id);
   }
 
   /** Puts the deleted Node [id] back where it was, or at [to], with all that went when it did. */
   private revive(id: string, c: Numbered, to?: Place): void {
-    const top = this.gone.get(id);
-    if (!top) return;
-    // (What it was in was deleted after it: that is there again too.)
-    if (!to && !this.has(top.p)) { const up = this.gone.get(top.p); if (up) this.revive(up.as, c); }
+    if (!this.gone.has(id)) return;
+    // (What it was in was deleted after it, and so on up: that is there again too, the uppermost first.)
+    const ups: string[] = [];
+    if (!to) for (let p = this.gone.get(id)!.p; !this.has(p) && this.gone.has(p); p = this.gone.get(ups[ups.length - 1])!.p) ups.push(this.topOf(p));
+    for (const x of ups.reverse()) this.again(x, c);
+    this.again(id, c, to);
+  }
+  /** The uppermost of what was deleted together with the deleted Node [id] and has it under it, as far as that is not there again. */
+  private topOf(id: string): string {
+    const { as } = this.gone.get(id)!;
+    let x = id;
+    for (let p = this.gone.get(x)!.p; this.gone.get(p)?.as === as; p = this.gone.get(x)!.p) x = p;
+    return x;
+  }
+  private again(id: string, c: Numbered, to?: Place): void {
+    const top = this.gone.get(id)!;
     // How many Nodes come back under each other. (What it was in may be deep in another branch now.)
     const rows = new Map([[id, 1]]);
     for (const [x, g] of this.gone) if (g.as === top.as && x !== id && rows.has(g.p)) rows.set(x, rows.get(g.p)! + 1);
