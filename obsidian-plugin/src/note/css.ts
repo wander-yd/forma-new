@@ -97,6 +97,7 @@ ${fillCss()}
 .fn-editor .fn-diagram-tools.fn-inside { left: auto; right: 0; top: 0; bottom: auto; }
 .fn-editor .fn-diagram-more { position: absolute; top: 100%; right: 0; margin-top: 4px; display: flex; flex-direction: column; gap: 4px; }
 .fn-editor .fn-diagram-more[hidden] { display: none; }
+.fn-editor .fn-diagram-more.fn-up { top: auto; bottom: 100%; margin: 0 0 4px; }
 .fn-editor .fn-diagram-tools button { margin: 0; padding: 3px 8px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); font: 13px sans-serif; cursor: pointer; }
 @media (pointer: coarse) { .fn-editor .fn-diagram-tools button { min-width: 44px; min-height: 44px; } }
 .fn-note.fn-natural > .fn-diagram-bad { max-width: 300px; }

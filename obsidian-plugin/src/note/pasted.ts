@@ -571,9 +571,9 @@ class Reader {
     this.flush();
     // A chat's code box names the language on the code itself, and has its own head and Copy button around it.
     const marked = mermaidIn(el);
-    const text = preText(marked ?? el).replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/^\n/, '').replace(/\s+$/, '');
+    const text = preText(marked.length === 1 ? marked[0] : el).replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ').replace(/^\n/, '').replace(/\s+$/, '');
     // Mermaid keeps its language, so it shows as a diagram (diagram.ts); any other code has none, as before.
-    if (text.trim() !== '') this.out.push({ type: 'code', lang: marked || looksMermaid(text) ? 'mermaid' : '', text });
+    if (text.trim() !== '') this.out.push({ type: 'code', lang: marked.length > 0 || looksMermaid(text) ? 'mermaid' : '', text });
   }
 
   private table(el: HEl, ctx: Ctx): void {
@@ -658,14 +658,10 @@ function clampDepths(blocks: Block[]): void {
 
 const MONO = /monospace|consolas|courier|menlo|monaco|mono\b/i;
 
-/** The element in [el] (itself too) that says it holds Mermaid, or null. */
-function mermaidIn(el: HEl): HEl | null {
-  if (/(^|\s)(language|lang)-mermaid(\s|$)/.test(el.attrs.class ?? '')) return el;
-  for (const k of el.kids) {
-    const found = typeof k === 'string' ? null : mermaidIn(k);
-    if (found) return found;
-  }
-  return null;
+/** The elements in [el] (itself too) that say they hold Mermaid, not looking inside one that does. */
+function mermaidIn(el: HEl): HEl[] {
+  if (/(^|\s)(language|lang)-mermaid(\s|$)/.test(el.attrs.class ?? '')) return [el];
+  return el.kids.flatMap((k) => (typeof k === 'string' ? [] : mermaidIn(k)));
 }
 
 /** A <pre>'s text with its line breaks (<br>, and a line of its own for each block inside it). */

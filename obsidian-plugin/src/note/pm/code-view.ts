@@ -138,16 +138,11 @@ export class CodeView implements NodeView {
    * picture's do, and only then on it.
    */
   private place(): void {
-    const tools = this.tools!, doc = tools.ownerDocument;
+    const tools = this.tools!;
     const ends = [...tools.children].filter((c) => c.tagName === 'BUTTON');
-    const seen = (b: Element): boolean => {
-      const r = b.getBoundingClientRect();
-      // Its whole height: a button half under the top of a page would still answer at its middle.
-      return [r.top + 2, r.bottom - 2].every((y) => tools.contains(doc.elementFromPoint(r.x + r.width / 2, y)));
-    };
     for (const where of ['fn-left', 'fn-right', 'fn-under', 'fn-inside']) {
       tools.className = `fn-diagram-tools ${where}`;
-      if (seen(ends[0]) && seen(ends[ends.length - 1])) return;
+      if (this.seen(ends[0]) && this.seen(ends[ends.length - 1])) return;
     }
   }
 
@@ -155,6 +150,15 @@ export class CodeView implements NodeView {
     if (!this.more) return;
     this.more.hidden = !open;
     this.dots!.setAttribute('aria-expanded', String(open));
+    // Under the buttons; over them where that is out of sight (the foot of a note page, the bar above a keyboard).
+    this.more.classList.remove('fn-up');
+    if (open && !this.seen(this.more.lastElementChild!)) this.more.classList.add('fn-up');
+  }
+
+  /** Is the whole height of button [b] of the diagram's own to press? (Half under the top of a page is not.) */
+  private seen(b: Element): boolean {
+    const r = b.getBoundingClientRect(), doc = b.ownerDocument;
+    return [r.top + 2, r.bottom - 2].every((y) => this.tools!.contains(doc.elementFromPoint(r.x + r.width / 2, y)));
   }
 
   /** The diagram as a picture on the clipboard, with the colours it has here. */

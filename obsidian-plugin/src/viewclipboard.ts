@@ -2,7 +2,7 @@
 import type { ViewHost } from './viewhost';
 import { type Clip, clipNote, clipToText, clipWords, copyTopics, cut, isPasteMode, outlineText, textToClipAs, TopicClipboard, type TextPasteMode } from './paste';
 import { MAX_HTML, htmlToMarkdown, ownText, pastedBoxes, pastedMarkdown } from './note/pasted';
-import { asDiagramBlock } from './note/diagram';
+import { asDiagramBlock, wholeDiagram } from './note/diagram';
 import { PastedPicture, liftPictures } from './note/pastedpictures';
 import { deleteTopics } from './edit';
 import { topLevel } from './selection';
@@ -383,8 +383,9 @@ export class ViewClipboard {
     const external = blank && !clipboard.isOwn(text) && !!text && text.trim() !== '';
     // Several of OneNote's containers are a note each, unless the default paste is something other than "one note".
     const usual = (): TextPasteMode => { const d = this.defaultMode(); return boxes && d === 'note' ? 'separate' : d; };
-    // Mermaid code is one note whatever the default is (the paste options still offer the other ways).
-    const how: TextPasteMode = split ? 'separate' : mode ?? (external && asDiagramBlock(text!) ? 'note' : usual());
+    // Mermaid is one note whatever the default is (the paste options still offer the other ways): its code, or the
+    // ```mermaid block a web page's code box was read as.
+    const how: TextPasteMode = split ? 'separate' : mode ?? (external && (asDiagramBlock(text!) !== null || wholeDiagram(text!) !== null) ? 'note' : usual());
     const clip = external ? textToClipAs(text!, how) : clipboard.get(text, blank, split);
     return { external, how, clip };
   }

@@ -46,12 +46,20 @@ assert.deepEqual(made('note'), [NOTE]);
 assert.deepEqual(made('separate'), [NOTE]);
 assert.deepEqual(made('plain'), [CODE]);
 assert.equal(textToClipAs(CODE, 'map').topics[0].title, 'flowchart LR');
+// The block a web page's code box was read as: the same code for "plain text" and "mind map".
+assert.deepEqual(textToClipAs(NOTE, 'note').topics.map((t) => noteText(t)), [NOTE]);
+assert.deepEqual(textToClipAs(NOTE, 'plain').topics.map((t) => noteText(t)), [CODE]);
+assert.equal(textToClipAs(NOTE, 'map').topics[0].title, 'flowchart LR');
+// Two diagrams a gap apart: two notes, each its own diagram; together they are not one.
+assert.deepEqual(textToClipAs(`${CODE}\n\n\n${CODE}`, 'separate').topics.map((t) => noteText(t)), [NOTE, NOTE]);
+assert.equal(asDiagramBlock(`${CODE}\n\n\nMeeting notes`), null);
 
 // A code box of a web page: Mermaid keeps its language, named by the page or plain from its first line.
 assert.equal(htmlToMarkdown(`<pre><code class="hljs language-mermaid">${CODE.replace('-->', '--&gt;')}</code></pre>`), NOTE);
 assert.equal(htmlToMarkdown(`<pre><div>mermaid<button>Copy code</button></div><div><code class="language-mermaid">info</code></div></pre>`), '```mermaid\ninfo\n```');
 assert.equal(htmlToMarkdown(`<pre>${CODE.replace('-->', '--&gt;')}</pre>`), NOTE);
 assert.equal(htmlToMarkdown('<pre><code class="language-js">let a;</code></pre>'), '```\nlet a;\n```');
+assert.equal(htmlToMarkdown('<pre><code class="language-mermaid">flowchart LR</code>\n<code class="language-mermaid">A</code></pre>'), '```mermaid\nflowchart LR\nA\n```', 'several marked parts: the whole box');
 
 assert.equal(wholeDiagram(NOTE), CODE);
 assert.equal(wholeDiagram(`\n\n${NOTE}\n\n`), CODE);

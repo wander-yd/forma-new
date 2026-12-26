@@ -217,6 +217,14 @@ export async function diagramChecks({ part, open, ok, same }) {
       return r.height >= 44 && [r.top + 2, r.bottom - 2].every((y) => document.elementFromPoint(r.x + r.width / 2, y) === b);
     }));
     ok(bar.length === 4 && bar.every(Boolean), `diagram (phone): the buttons are whole and 44 px (${bar})`);
+    await tap(await centre({ sel: '.fn-editor [data-diagram="more"]' }));
+    const list = await page.evaluate(() => [...document.querySelectorAll('.fn-editor .fn-diagram-more > button')].map((b) => {
+      const r = b.getBoundingClientRect();
+      return r.height >= 44 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;
+    }));
+    ok(list.length === 2 && list.every(Boolean), `diagram (phone): Copy code and Delete are in reach (${list})`);
+    await tap(await centre({ sel: '.fn-editor [data-diagram="copy-code"]' }));
+    ok((await m(() => map.notices())).includes('Copied'), 'diagram (phone): the note page says it copied');
     await page.close();
   });
 }

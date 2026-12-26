@@ -155,7 +155,8 @@ export function looksMermaid(code: string): boolean {
 /** Pasted [text] that is Mermaid code and nothing else, as the block that shows it as a diagram; else null. */
 export function asDiagramBlock(text: string): string | null {
   const code = text.replace(/\r\n?/g, '\n').replace(/^(?:[ \t]*\n)+/, '').replace(/\s+$/, '');
-  // (A ``` or ~~~ line: it is Markdown already, or would close the block early.)
-  if (/^ {0,3}(```|~~~)/m.test(code) || !looksMermaid(code)) return null;
+  // (A ``` or ~~~ line: it is Markdown already, or would close the block early. The gap of two blank lines that tells
+  // notes apart: it is more than one thing.)
+  if (/^ {0,3}(```|~~~)/m.test(code) || /\n([ \t\u00a0]*\n){2,}/.test(code) || !looksMermaid(code)) return null;
   return `\`\`\`mermaid\n${code}\n\`\`\``;
 }

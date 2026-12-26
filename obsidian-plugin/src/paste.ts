@@ -35,7 +35,7 @@ import { stripCropMarks } from './note/syntax/crop';
 import { stripLineIds } from './note/syntax/lineid';
 import { FILE_KEY, hasFileKey, pictureLine, settleCrop, titleForNote } from './attach/free';
 import { titlePieces } from './note/titletext';
-import { asDiagramBlock } from './note/diagram';
+import { asDiagramBlock, wholeDiagram } from './note/diagram';
 import { parseEmbedLine } from './note/syntax/embed';
 import { fileKind } from './attach/embed';
 
@@ -553,10 +553,12 @@ export function textToPlainClip(text: string): Clip {
 
 /** Text from another app, pasted on empty space the way [mode] says. */
 export function textToClipAs(text: string, mode: TextPasteMode): Clip {
-  // Mermaid code becomes a note box that shows its diagram; "as plain text" gives the code, "as mind map" Nodes.
-  const diagram = mode === 'note' || mode === 'separate' ? asDiagramBlock(text) : null;
-  if (diagram) return textToNoteClip(diagram);
-  if (mode === 'separate') return textToNoteClip(text, true);
+  // Mermaid code becomes a note box that shows its diagram (each piece of its own, pasted as separate notes); "as plain
+  // text" and "as mind map" take the code alone, also out of the ```mermaid block a web page's code box was read as.
+  const shown = (block: string): string => asDiagramBlock(block) ?? block;
+  if (mode === 'note') return textToNoteClip(shown(text));
+  if (mode === 'separate') return { topics: splitBlocks(text).map((b) => textToNote(shown(b))), relationships: [] };
+  text = wholeDiagram(text) ?? text;
   if (mode === 'map') return { topics: withRoot(textToTree(text)), relationships: [] };
   if (mode === 'plain') return textToPlainClip(text);
   return textToNoteClip(text);
