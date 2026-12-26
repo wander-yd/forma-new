@@ -2,6 +2,7 @@
 // not be written. Words only: when they are said is decided by store/incoming.ts and store/docsaver.ts.
 
 import { nameOf } from './mapcopy';
+import { type CopyMerged, said } from './mdcopy';
 import type { NotWritten } from './mapdocs';
 import { ofOneSide, type Clash, type Side } from './merge';
 
@@ -61,3 +62,20 @@ export function clashNote(clashes: Clash[], copies: Copies, later: Side): string
   }
   return out;
 }
+
+/**
+ * Syncthing's conflict copy [copy] of the .md [file] was merged into it: what came of it ([r]), where a text that is not
+ * whole in it is kept ([kept]), and whether the copy went to the trash ([gone]).
+ */
+export function copyNote(copy: string, file: string, r: CopyMerged, kept: Copies, gone: boolean): string {
+  const first = `${copy} (Syncthing's conflict copy of ${file}) is merged in${gone ? ' and moved to the trash' : '; it can be deleted'}.`;
+  const lost = [...new Set([...r.lost.copy, ...r.lost.file].map(said))];
+  const texts = [kept.theirs, kept.mine].filter((p) => p !== undefined).map(nameOf);
+  const what = r.clash ? ' Both devices changed the same lines, and the later version is there.' : '';
+  const not = lost.length > 0 ? ` Not in it, since the other device changed or deleted it: ${someTitles(lost)}.` : '';
+  const stays = r.stays.length > 0 ? ` Only one of the two still had ${someTitles(r.stays)}: that stays, so delete it again if it was deleted.` : '';
+  return `${first}${what}${not}${texts.length > 0 ? ` The other text is kept in ${texts.join(' and ')}.` : ''}${stays}`;
+}
+
+/** The conflict copy [copy] of Syncthing waits, since [file] cannot be written. */
+export const copyWaits = (copy: string, file: string): string => `${copy} (Syncthing's conflict copy of ${file}) is not merged in yet, since ${file} could not be written. It is tried again.`;

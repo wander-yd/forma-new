@@ -107,7 +107,7 @@ Priority、手动排序、Sprint、折叠这些 Markdown 写不出来的，留�
 | `.md` 被改名或搬走 | 找不到 | 开着时跟着 Obsidian 的改名走；关着时改的，打开后先按记下的名字、再按内容找；只有一个完全对得上才自动接上，否则显示“找不到”和 Choose file… |
 | `.md` 被删 | 框是空的 | 灰框，写着文件名和“找不到这个文件”。框不自动删，文件放回来就恢复 |
 | Syncthing 先送到 `.forma`，`.md` 还没到 | 短时间找不到 | 同上，灰框；文件一到就显示，不写任何东西 |
-| Syncthing 的 `.md` 冲突副本 | 有两份 | 第一版只提示并给链接，不自动合并 |
+| Syncthing 的 `.md` 冲突副本 | 有两份 | 2026-12-25 起按行合并进文件，副本进回收站；同一行两边都改了就另存一份并提示（[file-sync.md](file-sync.md) §7） |
 | 把卡从 `.md` 看板拖到地图上（两个文件都变） | 写到一半断电，可能丢或重复 | **先写多出内容的文件，再写少掉内容的文件**：最坏是重复，不会丢 |
 | 撤销 | `.md` 之后被别处改过，撤销会盖掉别人的改动 | 被别处改过之后，更早的撤销步骤不再动这个 `.md`，图上的其他改动照样能撤 |
 | 变成文件、变回去的撤销 | 牵涉建文件和删文件 | 不是撤销步骤，用反方向的菜单（和 Move to its own file / Bring back 一样，2026-12-19 的决定） |
@@ -215,7 +215,7 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 
 - `store/notefile.ts`：名字（第一行，去掉不能用的字符；库里任何文件夹有同名笔记就加数字，免得 `[[链接]]` 改指到它）、建文件并读回、变回去、找回搬走的文件（内容要和地图最后看到的完全一样：先找同名的，再找别的名字，那时内容至少 20 个字；只有一个才接）。
 - `note/movelinks.ts`：文字换了住处时改写附件和链接的路径，指的还是同一个文件。
-- `mapview/notefiles.ts`：转过去、转回来、删框、灰框、冲突副本提示的流程；`ui/keepfile.ts` 是唯一的窗口（Keep the file / Move to trash）。
+- `mapview/notefiles.ts`：转过去、转回来、删框、灰框的流程；`ui/keepfile.ts` 是唯一的窗口（Keep the file / Move to trash）。
 - `docsettle.ts`：框变成别的东西、复制、剪切时，哪个框还拿着文件；文字回到地图里时，图片和链接改写成从地图看的路径。
 - `note/filelinks.ts`：别的 Node、别的 Forma 文件有没有链接到这个 `.md`（Obsidian 只知道 Markdown 笔记的链接），放进回收站之前也问。
 - 框里的链接、图片、拖进来的文件都从 `.md` 自己的位置找（`dockey.ts` 的 `wordsHere`、`space/links.ts` 的 `textFile`）。
@@ -305,7 +305,6 @@ EM3 之后就能在真的仓库里试。最可能出错的是两边同时改，�
 
 - 不把每个 Node 都存成文件，`.forma` 不改成 Markdown（[architecture-routes.md](../research/architecture-routes.md) 的决定不变）。
 - 不画 callout、数学、dataview；不在空间里跑别的插件。
-- 不自动合并 `.md` 的 Syncthing 冲突副本。（两台设备改同一个 `.md` 里**不同的卡片**，它们的时间、标签、状态 2026-12-24 起按卡片合并：[file-sync.md](file-sync.md) §7。）
 - 不做一个 Node 在几处同步的镜像（[map-levels.md](map-levels.md) 选了门，没选镜像）。
 
 ## 11. 还没确认

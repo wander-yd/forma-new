@@ -728,7 +728,7 @@ export class MapScreen {
       else if (event !== 'modify' && this.pictures.missing.size > 0) this.drawSoon();
       if (this.viewOnly) return; // (no other file is read for this one, and nobody is listed as linking here)
       if (f && (event === 'create' || event === 'rename') && f.path && fileKind(f.name) === 'note') {
-        this.otherFiles.noteFiles.noteCame(f.path);
+        this.otherFiles.noteFiles.noteCame();
         if (this.store?.saver.docsLost?.().length) this.drawSoon(); // (it may be the file one of them shows, moved)
       }
       // This file's own save changes nothing about the other files, so it does not read them again.

@@ -10,7 +10,7 @@ import { FileSaver } from './filesaver';
 import { docTopics } from './fold';
 import { MapStore, type StoreView } from './mapstore';
 import { ReadOnlySaver, type SaverOptions } from './saver';
-import { isConflictCopy, syncOriginal } from './saves';
+import { MemoryVersions, isConflictCopy, syncOriginal } from './saves';
 import { namesOf } from './filename';
 import { isPage } from '../page';
 import { FUSE_NOTICE } from './livesnap';
@@ -43,7 +43,7 @@ export class MapStores {
 
   /** [tell]: something the person must know about the file at path (a failed save, a newer version read in). */
   constructor(private readonly files: Files, private readonly tell: (path: string, message: string) => void, private readonly options: Omit<SaverOptions, 'tell' | 'md'> & Pick<MdOptions, 'wait'> = {}) {
-    this.md = new MdFiles(files, { now: options.now, wait: options.wait });
+    this.md = new MdFiles(files, { now: options.now, wait: options.wait, tell, versions: options.versions ?? new MemoryVersions() });
   }
 
   /**
@@ -156,7 +156,7 @@ export class MapStores {
    * conflict copy of an open map is merged into it (FS12); one of a closed map waits until the map is opened.
    */
   changedOutside(path: string): void {
-    if (this.md.changed(path)) return; // an .md that a map shows
+    if (this.md.changed(path)) return; // an .md that a map shows, or Syncthing's conflict copy of one
     const original = syncOriginal(path);
     if (original !== null) {
       const saver = this.entries.get(original)?.saver;

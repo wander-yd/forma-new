@@ -1,14 +1,18 @@
 // The .md files that open maps show (docs/design/embedded-markdown.md §7.3, EM2): one MdFile per path for the whole
 // plugin, shared by every map that shows it, as MapStores has one store per map file. It reads the file, writes it only
 // over what it read, reads back what it wrote (Obsidian can drop a write without a word just after typing in a tab),
-// and merges by line when the file was changed elsewhere meanwhile. The only place a shown .md is written
-// (src/boundaries.test.ts). What the text looks like in the map is store/mapdocs.ts. No page, no Obsidian, no timers:
+// and merges by line when the file was changed elsewhere meanwhile. A conflict copy that Syncthing left beside it is merged
+// in too (store/mdcopy.ts). The only place a shown .md is written (src/boundaries.test.ts). What the text looks like in the map is store/mapdocs.ts. No page, no Obsidian, no timers:
 // how to wait is handed in.
 
 import type { Files } from '../core/files';
 import type { Side } from './merge';
+import { seenOf } from './fold';
 import { mergeLines } from './linemerge';
-import { conflictPath, movedPath } from './saves';
+import { nameOf } from './mapcopy';
+import { type SeenText, mergeCopy } from './mdcopy';
+import { MERGED, type Versions, conflictOriginal, conflictPath, mdVersion, movedPath, syncOriginal } from './saves';
+import { copyNote, copyWaits } from './savewords';
 
 /** A map that shows the file. */
 export interface MdUser {
@@ -22,6 +26,12 @@ export interface MdOptions {
   now?: () => Date;
   /** Waits (ms) before a write that did not land is tried again. Left out: at once, and not again after the last of RETRY. */
   wait?: (ms: number) => Promise<void>;
+  /** The texts this device has seen of the files: where a conflict copy and the file may have started from. Left out: none is known. */
+  versions?: Versions;
+  /** Something the person must know about the file at path. */
+  tell?: (path: string, message: string) => void;
+  /** Does an open map show the file at [path] (so it is no copy to be merged and taken away)? */
+  shown?: (path: string) => boolean;
 }
 
 /** What a map wants the file to hold. */
@@ -49,6 +59,8 @@ const ROUNDS = 5;
 
 /** After the last of them the same text is tried once in REST ms (a file can stay locked for long). */
 const REST = 60_000;
+/** How long (ms) the file is waited for that a conflict copy belongs to. */
+const SOON = 120_000;
 /**
  * It is tried too when something was done to the file, but only so often before REST counts for that as well: when
  * another program puts the old text back each time, our own tries are what tells us to try again.
@@ -75,8 +87,25 @@ export class MdFile {
   private unread = 0;
   private looking = false;
   private tail: Promise<unknown> = Promise.resolve();
-  /** The last texts kept in copies, and where: a clash that is met again (the file cannot be written) makes no second copy. */
+  /** The last texts kept in copies (the fingerprint of each), and where: a clash that is met again (the file cannot be written) makes no second copy. */
   private readonly copied = new Map<string, string>();
+  /** The conflict copies merged in here (the fingerprint of each text, fold.ts seenOf): no map need wait for that text any more. */
+  readonly met: string[] = [];
+  /** The conflict copies beside the file were looked for, and none waits to be merged in. */
+  private searched = false;
+  /** The names the file had while a map showed it. */
+  readonly names: string[] = [];
+  /** How often in a row one could not be merged in. */
+  private stuck = 0;
+  /** It is tried again after a while (once, however many copies there are and whatever is done to the file meanwhile). */
+  private waiting = false;
+  /** The copies of which it was said that they cannot be merged in, since the file cannot be written. */
+  private readonly saidOf = new Set<string>();
+  /** Since when a copy is there that is newer than the file (ms). */
+  private readonly since = new Map<string, number>();
+  /** The last text kept as a version of the file, and the work of keeping them. */
+  private last: string | null = null;
+  private keeping: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly files: Files, public path: string, private readonly options: MdOptions = {}) {}
 
@@ -89,6 +118,7 @@ export class MdFile {
       const before = this.text;
       if ((await this.look()) === undefined) this.lookAgain();
       else this.unread = 0;
+      if (typeof this.text === 'string' && !this.searched) await this.search();
       if (this.text !== before || (touched && [...this.refused.values()].some((r) => !this.resting(r)))) this.tell(null);
     });
   }
@@ -108,6 +138,119 @@ export class MdFile {
       this.later(refused, by);
       return { ...r, soon: times <= RETRY.length };
     });
+  }
+
+  /** Looks for the conflict copies that came while no map showed the file, or that could not be merged in: each is, next. */
+  private async search(): Promise<void> {
+    this.searched = true;
+    // (A copy that came before the file was renamed here still has the old name.)
+    for (const path of new Set([this.path, ...this.names])) {
+      if (path !== this.path && (await this.files.exists(path).catch(() => true))) continue; // another file has that name now
+      const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+      const beside = (await this.files.list?.(dir).catch(() => [])) ?? [];
+      for (const p of beside.filter((x) => syncOriginal(x) === path).sort()) void this.takeIn(p);
+    }
+  }
+
+  /**
+   * Syncthing left the text of another device at [copy], beside the file (two devices had written it): what it has is
+   * merged into the file, and it goes to the trash. Where both changed the same line, or words of either one are not in the
+   * merged text, that is said, and that whole text is kept under a name of Forma's own, which no device merges again.
+   * Nothing is taken away before it is kept.
+   */
+  takeIn(copy: string): Promise<void> {
+    return this.queue(async () => {
+      if (this.users.size === 0 || this.options.shown?.(copy)) return;
+      const before = this.text;
+      const done = await this.mergeIn(copy);
+      if (this.text !== before || done) this.tell(null);
+      if (done) { this.stuck = 0; return; }
+      // The file is not there for a moment (Syncthing renames it before the other one comes), or it is locked: later.
+      this.searched = false;
+      const { wait } = this.options;
+      if (this.waiting || !wait) return;
+      this.waiting = true;
+      void wait(RETRY[this.stuck++] ?? REST).then(() => { this.waiting = false; if (!this.searched && this.users.size > 0) void this.read(); });
+    });
+  }
+
+  /** Whether the copy needs nothing more. */
+  private async mergeIn(copy: string): Promise<boolean> {
+    let theirs: string;
+    try {
+      theirs = bare(await this.files.read(copy));
+    } catch {
+      return !(await this.files.exists(copy).catch(() => true)); // gone: another device merged it, or the person took it away
+    }
+    // One that was merged in and could not be taken away is not merged again: a line deleted since would come back. (Its name has the second and the device; the folder may be another by now.)
+    const { versions } = this.options, id = `${MERGED}${nameOf(copy)}:${seenOf(theirs)}`;
+    if (versions && (await versions.get(id).catch(() => null))) { await this.away(copy); return true; }
+    if (await this.early(copy)) return false;
+    for (let round = 0; round < ROUNDS; round++) {
+      const disk = await this.look();
+      if (typeof disk !== 'string') return false;
+      const r = mergeCopy(await this.kept(), bare(disk), theirs);
+      const kept: { mine?: string; theirs?: string } = {};
+      try {
+        if (r.lost.file.length > 0) kept.mine = await this.copyAt(disk);
+        if (r.clash || r.lost.copy.length > 0) kept.theirs = await this.copyAt(theirs);
+      } catch {
+        return false; // no copy, no write: both texts stay where they are
+      }
+      if (!same(r.text, disk)) {
+        const put = await this.put(r.text, disk);
+        if (put === 'failed') {
+          if (this.stuck >= RETRY.length && !this.saidOf.has(copy)) { this.saidOf.add(copy); this.options.tell?.(this.path, copyWaits(nameOf(copy), nameOf(this.path))); }
+          return false;
+        }
+        if (put === 'changed') continue; // merged with what is there now
+        this.text = r.text;
+        this.at = (await this.files.modified?.(this.path).catch(() => null)) ?? this.at;
+        this.keep(false);
+      }
+      this.met.push(seenOf(theirs));
+      const gone = await this.away(copy);
+      if (!gone) await versions?.put(id, copy, new Uint8Array(0)).catch(() => {});
+      this.options.tell?.(this.path, copyNote(nameOf(copy), nameOf(this.path), r, kept, gone));
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Has [copy] come to a device that did not write the file, before the file itself has? Syncthing makes the older text the copy, so a file
+   * that is older than its copy is still to be replaced. It is waited for, but not for ever: not every device keeps the times of files.
+   */
+  private async early(copy: string): Promise<boolean> {
+    const { files, options } = this;
+    if (!options.wait || !files.modified) return false;
+    const [at, its] = await Promise.all([files.modified(this.path), files.modified(copy)]).catch(() => [null, null]);
+    if (at === null || its === null || at >= its) return false;
+    const since = this.since.get(copy) ?? this.time();
+    this.since.set(copy, since);
+    return this.time() - since < SOON;
+  }
+
+  /** Moves [copy] to the trash: whether it is gone (not every way of deleting says when it did not work). */
+  private async away(copy: string): Promise<boolean> {
+    await this.files.trash?.(copy).catch(() => {});
+    return !(await this.files.exists(copy).catch(() => true));
+  }
+
+  /** The texts this device has seen of the file, oldest first. */
+  private async kept(): Promise<SeenText[]> {
+    await this.keeping;
+    const all = (await this.options.versions?.of(this.path).catch(() => [])) ?? [];
+    return all.map(({ bytes, outside }) => ({ text: new TextDecoder().decode(bytes), outside })); // (which takes the mark at the start away)
+  }
+
+  /** The text of now is kept as a version of the file on this device; [outside]: it was read there (one written here before stays as it was kept). */
+  private keep(outside: boolean): void {
+    const { path, text, options: { versions } } = this;
+    if (!versions || typeof text !== 'string' || text === this.last) return;
+    this.last = text;
+    const id = mdVersion(path, seenOf(bare(text)));
+    this.keeping = this.keeping.then(async () => { if (!(await versions.again(id))) await versions.put(id, path, new TextEncoder().encode(text), outside); }).catch(() => {}); // (one that is not kept only makes a merge cruder)
   }
 
   /** Another program has the file for a moment: it is read after a while, since nothing else says when it can be. */
@@ -133,15 +276,31 @@ export class MdFile {
   keepCopy(text: string): Promise<string | null> { return this.queue(() => this.copy(text)); } // (two maps never take the same name)
 
   private async copy(text: string): Promise<string | null> {
-    const before = this.copied.get(text);
-    if (before !== undefined && (await this.files.exists(before))) return null;
+    const before = this.copied.get(seenOf(text));
+    return before !== undefined && (await this.files.exists(before)) ? null : this.newCopy(text);
+  }
+
+  /** The same, and where it is, also when it was made before, by another session too (the file could not be written then). */
+  private async copyAt(text: string): Promise<string> {
+    if (!this.copied.has(seenOf(text))) {
+      const dir = this.path.includes('/') ? this.path.slice(0, this.path.lastIndexOf('/')) : '';
+      for (const p of (await this.files.list?.(dir).catch(() => [])) ?? []) {
+        if (conflictOriginal(p) !== this.path || syncOriginal(p) !== null) continue;
+        const its = await this.files.read(p).catch(() => null);
+        if (its !== null && same(its, text)) { this.copied.set(seenOf(text), p); return p; }
+      }
+    }
+    return (await this.copy(text)) ?? this.copied.get(seenOf(text))!;
+  }
+
+  private async newCopy(text: string): Promise<string> {
     const at = this.options.now?.() ?? new Date();
     for (let n = 1; ; n++) {
       const p = conflictPath(this.path, at, n);
       if (await this.files.exists(p)) continue;
       await this.files.writeBytes(p, new TextEncoder().encode(text));
-      this.copied.set(text, p);
-      if (this.copied.size > 5) this.copied.delete(this.copied.keys().next().value!);
+      this.copied.set(seenOf(text), p);
+      if (this.copied.size > 500) this.copied.delete(this.copied.keys().next().value!);
       return p;
     }
   }
@@ -192,7 +351,9 @@ export class MdFile {
     } catch {
       if (await this.files.exists(this.path).catch(() => true)) return undefined;
       this.text = null;
+      this.searched = false; // (a copy may be what is left of it for a moment)
     }
+    this.keep(true);
     if (this.text !== null) this.at = (await this.files.modified?.(this.path).catch(() => null)) ?? 0;
     return this.text;
   }
@@ -218,6 +379,7 @@ export class MdFile {
       const now = await this.put(r.text, disk);
       if (now === 'landed') {
         this.text = r.text;
+        this.keep(false);
         this.at = (await this.files.modified?.(this.path).catch(() => null)) ?? this.at;
         return { ok: true, copies };
       }
@@ -267,10 +429,11 @@ export class MdFile {
 /** Every .md that an open map shows, by path. */
 export class MdFiles {
   private readonly byPath = new Map<string, MdFile>();
+  private readonly options: MdOptions;
   /** Where files went that were renamed while a map showed them: an undo step may still have the old name. */
   private readonly went = new Map<string, string>();
 
-  constructor(private readonly files: Files, private readonly options: MdOptions = {}) {}
+  constructor(private readonly files: Files, options: MdOptions = {}) { this.options = { ...options, shown: (p) => this.byPath.has(p) }; }
 
   /** The file at [path], for [user]; every call is matched by one close (asking again gives the same one). */
   open(path: string, user: MdUser): MdFile {
@@ -283,7 +446,10 @@ export class MdFiles {
   close(md: MdFile, user: MdUser): void {
     md.users.delete(user);
     md.forget(user);
-    if (md.users.size === 0 && this.byPath.get(md.path) === md) this.byPath.delete(md.path);
+    const drop = (): void => { if (md.users.size === 0 && this.byPath.get(md.path) === md) this.byPath.delete(md.path); };
+    // (While something is done to the file it is held: a map that opens it now goes behind that in the same queue.)
+    const rest = (): void => { if (md.pending === 0) drop(); else void md.idle().then(rest); };
+    rest();
   }
 
   /** Where the file once at [path] is now, when it was renamed while a map showed it; [path] itself otherwise. */
@@ -297,12 +463,14 @@ export class MdFiles {
     }
   }
 
-  /** The vault says the file at [path] changed or was made. Whether a map shows it. */
+  /** The vault says the file at [path] changed or was made. Whether a map shows it, or the file it is a conflict copy of. */
   changed(path: string): boolean {
     this.went.delete(path); // a file is there (again): that name means this one
     const md = this.byPath.get(path);
     if (md) void md.read(true);
-    return !!md;
+    const original = md ? null : syncOriginal(path), of = original === null ? undefined : this.byPath.get(this.now(original));
+    if (of) void of.takeIn(path);
+    return !!md || !!of;
   }
 
   /** The file (or a folder holding it) was deleted. */
@@ -319,7 +487,9 @@ export class MdFiles {
       this.byPath.delete(old);
       this.went.set(old, path);
       this.went.delete(path);
+      void this.options.versions?.move?.(old, path).catch(() => {});
       const there = this.byPath.get(path);
+      (there ?? md).names.push(old);
       if (!there) { md.path = path; this.byPath.set(path, md); }
       for (const u of [...md.users]) u.mdMoved(md, there ?? md, old);
     }

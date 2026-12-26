@@ -4,7 +4,7 @@
 // older than 30 days, at most 50 MB in all).
 // When IndexedDB cannot be opened, the versions are kept in memory for this session only.
 
-import { MemoryVersions, type VersionInfo, type Versions, movedPath, versionsToDrop } from '../store/saves';
+import { MemoryVersions, type VersionInfo, type Versions, movedId, movedPath, versionsToDrop } from '../store/saves';
 
 const done = <T>(r: IDBRequest<T>): Promise<T> => new Promise((ok, fail) => { r.onsuccess = () => ok(r.result); r.onerror = () => fail(r.error); });
 const finished = (t: IDBTransaction): Promise<void> => new Promise((ok, fail) => { t.oncomplete = () => ok(); t.onerror = () => fail(t.error); t.onabort = () => fail(t.error); });
@@ -55,14 +55,41 @@ export class DeviceVersions implements Versions {
     await finished(t);
   }
 
+  async of(path: string): Promise<{ bytes: Uint8Array; outside: boolean }[]> {
+    const db = await this.db;
+    if (!db) return this.memory.of(path);
+    const t = db.transaction(['meta', 'bytes']);
+    const mine = ((await done(t.objectStore('meta').getAll())) as VersionInfo[]).filter((v) => v.path === path).sort((a, b) => a.at - b.at);
+    const bytes = await Promise.all(mine.map((v) => done(t.objectStore('bytes').get(v.id)) as Promise<Uint8Array | undefined>));
+    return mine.flatMap(({ outside }, i) => { const b = bytes[i]; return b ? [{ bytes: b, outside }] : []; });
+  }
+
+  async again(id: string): Promise<boolean> {
+    const db = await this.db;
+    if (!db) return this.memory.again(id);
+    const t = db.transaction('meta', 'readwrite');
+    const meta = t.objectStore('meta'), v = (await done(meta.get(id))) as VersionInfo | undefined;
+    if (v) meta.put({ ...v, at: (this.last = Math.max(Date.now(), this.last + 1)) } satisfies VersionInfo);
+    await finished(t);
+    return !!v;
+  }
+
   async move(from: string, to: string): Promise<void> {
     const db = await this.db;
     if (!db) return this.memory.move(from, to);
-    const t = db.transaction('meta', 'readwrite');
-    const meta = t.objectStore('meta');
+    const t = db.transaction(['meta', 'bytes'], 'readwrite');
+    const meta = t.objectStore('meta'), store = t.objectStore('bytes');
     for (const v of (await done(meta.getAll())) as VersionInfo[]) {
       const moved = movedPath(v.path, from, to);
-      if (moved !== null) meta.put({ ...v, path: moved } satisfies VersionInfo);
+      if (moved === null) continue;
+      const id = movedId(v.id, v.path, moved);
+      if (id !== v.id) {
+        const bytes = await done(store.get(v.id)) as Uint8Array | undefined;
+        meta.delete(v.id);
+        store.delete(v.id);
+        if (bytes) store.put(bytes, id);
+      }
+      meta.put({ ...v, id, path: moved } satisfies VersionInfo);
     }
     await finished(t);
   }
