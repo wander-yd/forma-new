@@ -128,9 +128,8 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
     await page.close();
   });
 
-  for (const mobile of process.env.SMOKE_BROWSER === 'webkit' ? [false, ...Array(14).fill(true)] : [false, true]) { // TEMPORARY
+  for (const mobile of [false, true]) {
     await part(`sharing: tick a file behind a door, untick a file${mobile ? ' (phone)' : ''}`, async () => {
-     let pg, step = ''; try {
       const { page, m, box, see, press, shot } = await start(mobile);
       await m(() => {
         map.putForma('Private/Money.forma', [{ id: 'm1', title: 'Yen rate' }]);
@@ -151,32 +150,23 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
       const ticked = () => box.locator('.forma-share-tick input').evaluateAll((all) => all.map((i) => i.checked));
       same(await ticked(), [true, false], 'a file goes along; what is behind a door does not until ticked');
       const press2 = async (at) => (mobile ? at.tap() : at.click());
-      if (mobile) ok((await row('Money').boundingBox()).height >= 44 && (await row('Report.pdf').boundingBox()).height >= 44, 'rows for a finger');
+      // (Measured in one go: the window is drawn anew when the server answers, and a row found just before that is gone.)
+      if (mobile) same(await box.locator('.forma-share-tick').evaluateAll((all) => all.map((r) => r.getBoundingClientRect().height >= 44)), [true, true], 'rows for a finger');
       await press2(row('Money'));
       await press2(row('Report.pdf'));
       await page.waitForFunction(() => [...document.querySelectorAll('.forma-share-tick input')].map((i) => i.checked).join() === 'false,true', null, { timeout: 4000 });
       await shot(mobile ? 'phone-ticks' : 'ticks');
       // The Preview shows what friends get: the door leads on, and back.
-      pg = page;
-      await page.evaluate(() => {
-        const L = window.__L = [], t0 = performance.now(), log = (...x) => L.push(Math.round(performance.now() - t0) + ' ' + x.join(' '));
-        const of = (e) => (e?.nodeName ?? '?') + '.' + (e?.getAttribute?.('class') ?? '') + '[' + (e?.getAttribute?.('data-forma') ?? '') + ']';
-        for (const k of ['pointerdown', 'pointerup', 'pointercancel', 'click', 'dblclick', 'touchend', 'keydown']) document.addEventListener(k, (e) => log(k, of(e.target), 'd' + e.detail, e.pointerType ?? '', Math.round(e.clientX ?? -1), Math.round(e.clientY ?? -1)), true);
-        const rm = Element.prototype.remove;
-        Element.prototype.remove = function () { if (this.classList?.contains('forma-dialog')) log('REMOVE dialog', (new Error().stack ?? '').split('\n').slice(0, 6).join(' < ')); return rm.call(this); };
-        new MutationObserver((all) => { for (const m of all) if (m.target.classList?.contains('forma-share-previewback')) log('back hidden=' + m.target.hidden, m.target.textContent); }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
-        window.__log = log;
-      });
       await press('Preview');
       const stage = page.locator('.forma-share-stage');
       const mark = stage.locator('[data-forma="door-mark"]');
       await mark.waitFor({ timeout: 5000 });
       const onto = async (at) => { const b = await at.boundingBox({ timeout: 4000 }), spot = [b.x + b.width / 2, b.y + b.height / 2]; await (mobile ? page.touchscreen.tap(...spot) : page.mouse.click(...spot)); };
-      step = 'tap1 ' + JSON.stringify(await mark.boundingBox()); await onto(mark);
+      await onto(mark);
       const inside = stage.locator('svg text', { hasText: 'Yen rate' }).first();
-      if (mobile && !(await inside.count())) { step += ' tap2'; await page.waitForTimeout(450); await onto(mark); }
+      if (mobile && !(await inside.count())) { await page.waitForTimeout(450); await onto(mark); }
       await inside.waitFor({ timeout: 4000 });
-      const back = page.locator('.forma-share-previewback'); step += ' inside'; await page.evaluate(() => window.__log('INSIDE seen'));
+      const back = page.locator('.forma-share-previewback');
       if (mobile) ok((await back.boundingBox()).height >= 44, 'Back is large enough to tap');
       await press2(back);
       await mark.waitFor({ timeout: 4000 });
@@ -184,8 +174,7 @@ export async function sharingChecks({ part, open, same, ok, makePng, out }) {
       await press2(box.getByRole('button', { name: 'Create link' }));
       same(await see('Friends can look now'), true, 'sent');
       same(await ticked(), [false, true], 'the window keeps what was ticked');
-      } finally { if (pg) console.log('DIAG', step, (await pg.evaluate(() => window.__L)).join(' | ')); }
-      await pg.close();
+      await page.close();
     });
   }
 
