@@ -82,7 +82,7 @@ const MAX_SIDE = 8192;
 const IDLE = 5000;
 /** How long opening a PDF or drawing a page may take, and reading the file (ms). */
 const PATIENCE = 30_000, READ_PATIENCE = 60_000;
-/** A picture that takes longer than this to make no longer holds up the next page (ms). */
+/** A picture that takes longer than this to make no longer holds up the page read full screen (ms). */
 const SLOW_PICTURE = 500;
 /** How long the next PDF waits for one that is closing (ms). */
 const CLOSING = 1000;
@@ -315,7 +315,7 @@ export class PdfPages {
   private next(): void {
     this.passed = false;
     for (const job of this.jobs) if (!(job.painting ? this.wanted(job) : this.wantsFile(job.key))) this.cancel(job);
-    // (One page more is begun beside one that only has its picture left to make, when that takes long.)
+    // (One page more, for what covers the screen, beside one whose picture takes long to make.)
     while (!this.closed && this.jobs.size - Math.min(1, [...this.jobs].filter((j) => j.encoding).length) < this.limit.open) {
       // What covers the screen first, then a blank place before a sharper picture, a PDF that is open before another, the
       // latest ask before older ones.
@@ -324,7 +324,7 @@ export class PdfPages {
         .filter((w) => w.lack && ![...this.jobs].some((j) => j.key === w.lack!.key && (!j.encoding || (j.page === w.lack!.page && j.sharp === w.lack!.sharp))))
         .sort((a, b) => b.front - a.front || Number(a.lack!.sharp) - Number(b.lack!.sharp)
           || Number(this.open.has(b.lack!.key)) - Number(this.open.has(a.lack!.key)) || b.since - a.since)[0]?.lack;
-      if (!best) break;
+      if (!best || (this.jobs.size >= this.limit.open && !best.ask.front)) break;
       void this.run({ ...best, opened: false, painting: false, encoding: false, cancel: null, cancelled: false });
     }
     this.trim();

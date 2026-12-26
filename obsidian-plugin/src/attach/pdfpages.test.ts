@@ -198,14 +198,14 @@ const tests: Record<string, () => Promise<void>> = {
 
   'a page turned to while the one before becomes a picture does not wait for it': async () => {
     // (A busy Chromium can take 10 s to make a sharp JPEG, and the PDF is not used for that.)
-    const t = setup({ phone: true }), a = t.spot(ask('a'));
+    const t = setup({ phone: true }), full = { sharp: true, front: true }, a = t.spot(ask('a', 1, { front: true }));
     await rest();
     let done = (): void => undefined;
     t.w.heldJpeg = new Promise((r) => { done = r; });
-    a.want(ask('a', 1, { sharp: true }));
+    a.want(ask('a', 1, full));
     await rest();
     t.w.heldJpeg = null;
-    a.want(ask('a', 7, { sharp: true }));
+    a.want(ask('a', 7, full));
     await t.pass(1000);
     assert.deepEqual(t.log, ['open a', 'a1', 'a1!', 'a7', 'a7!']);
     assert.equal(drawn(a), 'a7!');
@@ -214,20 +214,25 @@ const tests: Record<string, () => Promise<void>> = {
     assert.equal(drawn(a), 'a7!', 'the late picture does not take its place');
   },
 
-  'while pages are slow to become pictures: none is drawn twice, one more at most is begun, and the PDF stays open': async () => {
+  'while pages are slow to become pictures: none twice, one more at most and only for full screen, the PDF stays open': async () => {
     const t = setup({ phone: true });
     let done = (): void => undefined;
     t.w.heldJpeg = new Promise((r) => { done = r; });
-    const a = t.spot(ask('a'));
+    const page = (n: number): PdfAsk => ask('a', n, { front: true });
+    const a = t.spot(page(1));
     await t.pass(1000);
-    const b = t.spot(ask('a'));
+    const b = t.spot(page(1));
     await t.pass(1000);
     assert.deepEqual(t.log, ['open a', 'a1'], 'the same page for another place is not drawn again');
-    a.want(ask('a', 2));
-    b.want(ask('a', 2));
+    const behind = t.spot(ask('a', 5));
     await t.pass(1000);
-    a.want(ask('a', 3));
-    b.want(ask('a', 3));
+    assert.deepEqual(t.log, ['open a', 'a1'], 'a page on the space waits its turn');
+    behind.want(null);
+    a.want(page(2));
+    b.want(page(2));
+    await t.pass(1000);
+    a.want(page(3));
+    b.want(page(3));
     await t.pass(1000);
     assert.deepEqual(t.log, ['open a', 'a1', 'a2'], 'a third waits until one of the two is a picture');
     let go = (): void => undefined;
