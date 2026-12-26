@@ -468,8 +468,16 @@ void (async () => {
     shared.add(place(1, 'tide'), plain);
     await two.marks.settled();
     assert.ok(!fs.readFileSync(sharedFile, 'utf8').includes('secret'));
+    // (Nor where their names differ only in a capital, on a computer that tells these apart.)
+    fs.mkdirSync(`${vaultAt}/private/.reading`, { recursive: true });
+    if (fs.readdirSync(vaultAt).includes('Private') && fs.readdirSync(`${vaultAt}/private/.reading`).length === 0) {
+      new BookMarks(two.marks, () => lay('private/b.epub'), other, finder(), id).add(place(1, 'tide'), plain);
+      await two.marks.settled();
+      assert.ok(!fs.readFileSync(`${vaultAt}/private/.reading/${ownMarksName(two.id()!)}`, 'utf8').includes('secret'));
+    }
+    fs.rmSync(`${vaultAt}/private`, { recursive: true });
     await two.marks.close();
-    for (const f of ['Private', 'Shared']) fs.rmSync(`${vaultAt}/${f}`, { recursive: true });
+    for (const f of ['Private', 'Shared']) fs.rmSync(`${vaultAt}/${f}`, { recursive: true, force: true });
 
     // Another Books folder is set: what was made for the first is there still.
     for (const f of ['Old', 'New']) { fs.mkdirSync(`${top}/${f}`); fs.writeFileSync(`${top}/${f}/b.epub`, ''); }

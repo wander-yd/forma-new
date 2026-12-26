@@ -52,8 +52,8 @@ const TELL = 3;
 /** Nobody waits longer than this for a disk that does not answer when Forma closes (ms). */
 const LAST = 3000;
 
-/** One file, however its path is written. */
-const fileKey = (path: string): string => path.replace(/\\/g, '/').toLowerCase();
+/** One file, however its path is written: Windows does not tell capitals from small letters, others can. */
+const fileKey = (path: string): string => (/^(?:[a-z]:|\\\\|\/\/)/i.test(path) ? path.replace(/\\/g, '/').toLowerCase() : path);
 
 /** The changes to the highlights of a book that are not in the file yet. */
 interface Waiting { path: string; book: MarkedBook; marks: Map<string, Mark> }
