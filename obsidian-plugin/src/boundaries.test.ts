@@ -101,6 +101,8 @@ const rules: Rule[] = [
   // our own alike.
   // (The reader also takes the wheel rule of the PDF reader, which only calculates; days are counted in core/ only.)
   { dir: 'books', noObsidian: true, forbid: [], only: ['books', 'attach/imagesize', 'ui/readlayout', 'core/days'] },
+  // Word files (docs/design/read-books.md §4): drawn from their bytes alone, unzipped and picture-checked as books are.
+  { dir: 'word', noObsidian: true, forbid: [], only: ['word', 'books/zip', 'books/markup', 'books/picture', 'books/find', 'books/book.samples', 'core/platform'] },
   // The owner's side of sharing: no Obsidian at run time, and not the view.
   { dir: 'sharing', noObsidian: true, forbid: ['view.ts', 'obsidian'] },
   // A Pitch: a map screen of its own over the window; the app starts it (ScreenShell.pitch).
@@ -154,6 +156,13 @@ for (const f of all.filter((x) => x !== 'src/attach/pdfpages.ts')) assert.ok(!/\
 for (const f of under('books')) {
   const m = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|setHTMLUnsafe|DOMParser|srcdoc|createElementNS|fetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|eval\(|new Function|import\()/.exec(comments(readFileSync(f, 'utf8')));
   assert.ok(!m || f.endsWith('.samples.ts'), `${f} uses ${m?.[0]}: a book could run code or reach the web through it`);
+}
+
+// A Word file is a stranger's too: what docx-preview draws is copied element by element (word/draw.ts, by word/safe.ts). Text
+// never becomes elements, and nothing is asked of the web. (missing.ts reads the file's XML with the browser's XML parser.)
+for (const f of under('word')) {
+  const m = /\b(?:innerHTML|outerHTML|insertAdjacentHTML|createContextualFragment|setHTMLUnsafe|srcdoc|fetch\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon|eval\(|new Function|import\(|renderAsync)/.exec(comments(readFileSync(f, 'utf8')));
+  assert.ok(!m || f.endsWith('.samples.ts'), `${f} uses ${m?.[0]}: a Word file could run code or reach the web through it`);
 }
 
 // ---------------------------------------------------------------- one writer of the shown .md files (EM2)

@@ -22,6 +22,7 @@ import { TAB_VIEW_KEY, readTabView } from './space/viewmemory';
 import { LOOK_KEY, readLook } from './space/display';
 import type { FilterStore } from './tasks/filters';
 import { localStore } from './obsidian/localstore';
+import { keepFromMap } from './ui/pictureview';
 import { RecentPlaces } from './search/recent';
 import type { SearchEntry } from './search/entries';
 import type { BranchItem } from './branchpick';
@@ -35,7 +36,9 @@ import { openPitch } from './pitch/screen';
 import type { PdfService } from './attach/pdfreads';
 import { plainDialogs } from './ui/dialogs';
 import { FormaKeys, isTypingPlace, registerViewKeys } from './obsidian/keys';
-import { BOOK_VIEW, type BookSetup, handBook, openBookBeside, showBook } from './obsidian/booktab';
+import { BOOK_VIEW, type BookSetup, handBook, openBeside, showBook } from './obsidian/booktab';
+import { type WordTab, showWord } from './obsidian/wordtab';
+import { WORD_VIEW, isWord } from './obsidian/wordtypes';
 import type { BookShelf } from './books/shelf';
 import type { BookReader } from './books/reader';
 
@@ -62,6 +65,8 @@ const obsidianDiagrams: DiagramLoader = async () => {
 export class XmindView extends FileView {
   /** The map itself, with no Obsidian in it. */
   readonly screen: MapScreen;
+  /** The Word file read over the space now (a phone). */
+  private word: { over: HTMLElement; tab: WordTab } | null = null;
   /** The name the user gave this tab ('' = automatic). Kept in the tab's state, never in the file. */
   private tabName = '';
   /** The Node whose branch this tab shows alone (null: all). Kept in the tab's state, never in the file. */
@@ -98,10 +103,14 @@ export class XmindView extends FileView {
       sizes,
       pdfs,
       books,
-      // A book opens beside the space (desktop). A phone hands it to another app, the Reading app.
+      // A book or a Word file opens beside the space (desktop). A phone hands a book to another app, the Reading app, and
+      // reads a Word file full screen.
       readBook: (path) => {
-        if (Platform.isMobile) void handBook(this.app, shell.platform.out!, path, shell.platform.notice);
-        else void openBookBeside(this.app, path);
+        if (isWord(path)) {
+          if (Platform.isMobile) this.readWord(path);
+          else void openBeside(this.app, path, WORD_VIEW);
+        } else if (Platform.isMobile) void handBook(this.app, shell.platform.out!, path, shell.platform.notice);
+        else void openBeside(this.app, path, BOOK_VIEW);
       },
       // The page list's rename and delete: Obsidian's own (links follow a rename; a delete asks and trashes as the person set).
       fileOps: new ObsidianFiles(this.app.vault, this.app.fileManager),
@@ -282,7 +291,34 @@ export class XmindView extends FileView {
   }
 
   async onUnloadFile(): Promise<void> {
+    this.closeWord();
     this.screen.unload();
+  }
+
+  /** The Word file at [path] full screen over the space, with ✕ back to it (a phone). */
+  private readWord(path: string): void {
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return;
+    this.closeWord();
+    const over = this.contentEl.ownerDocument.createElement('div');
+    over.className = 'fn-word-screen';
+    keepFromMap(over);
+    // Nothing pasted, copied, cut or dropped reaches the map, and Obsidian's side panels do not hear the fingers.
+    for (const type of ['copy', 'cut', 'paste']) over.addEventListener(type, (e) => e.stopPropagation());
+    for (const type of ['touchstart', 'touchmove']) over.addEventListener(type, (e) => e.stopPropagation(), { passive: true });
+    this.contentEl.append(over);
+    const tab = showWord(over, this.app, new ObsidianFiles(this.app.vault), file, {
+      phone: true, kept: localStore(this.app), notice: (message) => { new Notice(message); }, close: () => this.closeWord(),
+    }, setIcon);
+    this.word = { over, tab };
+    tab.focus();
+  }
+
+  private closeWord(): void {
+    const word = this.word;
+    this.word = null;
+    word?.tab.close();
+    word?.over.remove();
   }
 
   /** Obsidian asks where in the file to look when it opens it from a link. */
@@ -446,6 +482,38 @@ export class BookView extends FileView {
   private drop(): void {
     this.reader?.destroy();
     this.reader = null;
+    this.contentEl.empty();
+  }
+}
+
+/** A Word file, read in a tab of its own (docs/design/read-books.md §4). The screen is src/word/viewer.ts. */
+export class WordView extends FileView {
+  private tab: WordTab | null = null;
+
+  constructor(leaf: WorkspaceLeaf, private readonly setup: Omit<BookSetup, 'folder'>) {
+    super(leaf);
+  }
+
+  getViewType(): string { return WORD_VIEW; }
+  getDisplayText(): string { return this.file?.basename ?? 'Word'; }
+  getIcon(): string { return 'file-text'; }
+  canAcceptExtension(ext: string): boolean { return ext === 'docx'; }
+
+  async onOpen(): Promise<void> {
+    this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) this.tab?.focus(); }));
+  }
+
+  async onLoadFile(file: TFile): Promise<void> {
+    this.drop();
+    this.tab = showWord(this.contentEl, this.app, new ObsidianFiles(this.app.vault), file, { ...this.setup, phone: Platform.isMobile }, setIcon);
+    if (this.app.workspace.getActiveViewOfType(WordView) === this) this.tab.focus();
+  }
+
+  async onUnloadFile(): Promise<void> { this.drop(); }
+
+  private drop(): void {
+    this.tab?.close();
+    this.tab = null;
     this.contentEl.empty();
   }
 }
