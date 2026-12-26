@@ -82,3 +82,6 @@ assert.deepEqual(places.list(), []);
 kept.set(RECENT_KEY, '[1,{"path":2},{"path":"ok.forma"}]');
 assert.deepEqual(places.list(), [{ path: 'ok.forma' }]);
 console.log('quick switch: ok');
+
+// The app's window lists every file (web/desk/): one that is no space says so, under its whole name.
+assert.deepEqual(quickRows('pic', src({ files: ['Trips/picture.png'], spaces: [], recent: [], here: null })).map((r) => [r.title, r.detail]), [['picture.png', 'File · Trips']]);

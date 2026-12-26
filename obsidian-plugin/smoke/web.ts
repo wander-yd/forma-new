@@ -1,6 +1,7 @@
 // Web version smoke test, page side: the real web app (web/shell.ts) in a page, with the browser's own private folder (OPFS) as
 // the folder the person picks (it has the same handle API as a real folder). smoke/web.mjs drives it with real mouse and touch input.
 
+import { DeskApp } from '../web/desk/desk';
 import { WebApp } from '../web/shell';
 import type { Memory } from '../web/kv';
 import { newForma, readMap, writeMap } from '../src/forma';
@@ -126,11 +127,18 @@ const api = {
     this.app = new WebApp(root, { pick: folder as never, phone, memory: memory ? standIn : undefined });
     return this.app.start();
   },
-  /** Every map topic title drawn now. */
-  drawn(): string[] { return [...document.querySelectorAll('.fw-screen g[data-id]')].map((g) => g.textContent ?? ''); },
+  /** The window of Forma's own app (web/desk/) over the same folder. */
+  startDesk(memory = false): Promise<void> {
+    const root = document.getElementById('app')!;
+    root.replaceChildren();
+    this.app = new DeskApp(root, { pick: folder as never, memory: memory ? standIn : undefined });
+    return this.app.start();
+  },
+  /** Every map topic title drawn now (of the screen that shows: the app's window has one for each tab). */
+  drawn(): string[] { return [...document.querySelectorAll('.fw-screen:not([hidden]) g[data-id]')].map((g) => g.textContent ?? ''); },
   /** Middle of the drawn topic whose text is [title]. */
   point(title: string): { x: number; y: number } | null {
-    const g = [...document.querySelectorAll('.fw-screen g[data-id]')].find((e) => (e.textContent ?? '') === title);
+    const g = [...document.querySelectorAll('.fw-screen:not([hidden]) g[data-id]')].find((e) => (e.textContent ?? '') === title);
     const r = g?.querySelector('rect')?.getBoundingClientRect();
     return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
   },
@@ -138,7 +146,7 @@ const api = {
   open(path: string): Promise<void> { return this.app!.openFile(path); },
   poll(): Promise<void> { return this.app!.poll(); },
   /** Opens the note page of the note box [id] (a phone's second tap does this; the page is what is tested). */
-  openPage(id: string): void { (this.app as unknown as { screen: MapScreen }).screen.notePages.open(id); },
+  openPage(id: string): void { (this.app as unknown as { pane: { screen: MapScreen } }).pane.screen.notePages.open(id); },
   pageOpen(): boolean { return !!document.querySelector('[data-note-page]'); },
   /** Counts the files the page asks the browser to look at from now on (each is a step through the phone's file system). */
   countLooks(): void {

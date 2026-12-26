@@ -97,6 +97,9 @@ const rules: Rule[] = [
   // The changes of a space that is edited together (docs/design/edit-together.md): they are worked out from the map alone.
   // Of the code that saves it sees only the snapshots.
   { dir: 'together', noObsidian: true, forbid: [], only: ['together', 'share/copy', 'xmind', 'connectors', 'note/model', 'store/snapshot'] },
+  // Excel and CSV files (docs/design/tables-and-excel.md §10): read from their bytes alone, unzipped within the books'
+  // limits, and never written.
+  { dir: 'sheet', noObsidian: true, forbid: [], only: ['sheet', 'books/zip', 'core/days'] },
   // Books (docs/design/read-books.md): taken apart and cleaned from their bytes alone, for the plugin, the web version and an app of
   // our own alike.
   // (The reader also takes the wheel rule of the PDF reader, which only calculates; days are counted in core/ only.)

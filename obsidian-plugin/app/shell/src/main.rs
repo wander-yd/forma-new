@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use forma_files::folder::{Entry, Folder, Look, Stat};
+use forma_files::folder::{Entry, Folder, Look, Stat, Walked};
 use forma_files::turns::{turns_folder, Turns};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
@@ -68,6 +68,25 @@ async fn with<T: Send + 'static>(app: &App, id: &str, work: impl FnOnce(&Open) -
 #[tauri::command]
 async fn entries(app: State<'_, App>, folder: String, path: String) -> Answer<Vec<Entry>> {
     with(&app, &folder, move |o| o.folder.entries(&path)).await
+}
+
+#[tauri::command]
+async fn walk(app: State<'_, App>, folder: String, hidden: bool) -> Answer<Walked> {
+    with(&app, &folder, move |o| o.folder.walk(hidden)).await
+}
+
+/// Opens a file with the program the computer has for it (only documents: Folder::openable).
+#[tauri::command]
+async fn open_file(handle: AppHandle, app: State<'_, App>, folder: String, path: String) -> Answer<()> {
+    let at = with(&app, &folder, move |o| o.folder.openable(&path)).await?;
+    handle.opener().open_path(forma_files::plain(&at), None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Shows a file or folder in the system's file manager.
+#[tauri::command]
+async fn show_file(app: State<'_, App>, folder: String, path: String) -> Answer<()> {
+    let at = with(&app, &folder, move |o| o.folder.place(&path)).await?;
+    tauri_plugin_opener::reveal_item_in_dir(forma_files::plain(&at)).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -249,7 +268,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(App { started, open: Mutex::default(), watcher: Mutex::default(), closing: AtomicBool::new(false) })
-        .invoke_handler(tauri::generate_handler![entries, exists, stat, read, write, mkdir, trash, lock_take, lock_leave, folder_saved, folder_pick, since_start, close])
+        .invoke_handler(tauri::generate_handler![walk, open_file, show_file, entries, exists, stat, read, write, mkdir, trash, lock_take, lock_leave, folder_saved, folder_pick, since_start, close])
         .setup(|app| {
             let (new_window, navigation) = (app.handle().clone(), app.handle().clone());
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
