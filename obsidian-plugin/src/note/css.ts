@@ -54,6 +54,10 @@ export const NOTE_CSS = `
 /* A video at rest: its first frame (attach/draw.ts fillVideos) in its own shape, with a ▶ to press. No position in here: WebKit draws a positioned element of a foreignObject in the wrong place. */
 .fn-note .fn-video { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; max-width: 100%; overflow: hidden; background-color: #1e1e1e; background-repeat: no-repeat; background-position: center; background-size: contain; color: #cccccc; font-size: 12px; font-weight: 400; line-height: 1.3; white-space: nowrap; pointer-events: auto; }
 .fn-note .fn-pic.fn-sized .fn-video { max-width: none; }
+.fn-note .fn-pdf, .fn-editor .fn-pdf { box-sizing: border-box; display: flex; flex-direction: column; max-width: 100%; margin: 0; padding: 0; overflow: hidden; border: 1px solid #c4c4c4; background-color: #ffffff; background-repeat: no-repeat; background-position: center; background-size: contain; color: #6b6b6b; font-size: 12px; font-weight: 400; line-height: 1.3; white-space: nowrap; cursor: pointer; pointer-events: auto; }
+.fn-pdf .fn-pdfname { padding: 4px 8px; overflow: hidden; text-overflow: ellipsis; white-space: normal; }
+.fn-pdf .fn-pdfn { margin: auto 6px 6px auto; padding: 1px 8px; border-radius: 8px; background: rgba(0,0,0,0.55); color: #ffffff; font-size: 11px; }
+.fn-pdf .fn-pdfn:empty, .fn-pdf[data-barred] .fn-pdfn { display: none; }
 .fn-note .fn-vplay { flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1.5px solid #ffffff; border-radius: 50%; background: rgba(0, 0, 0, 0.55); cursor: pointer; }
 .fn-note .fn-vplay::after { content: ""; margin-left: 4px; border-style: solid; border-width: 8px 0 8px 13px; border-color: transparent transparent transparent #ffffff; }
 .fn-note .fn-vname { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
@@ -210,11 +214,14 @@ ${fillCss()}
 .fn-page-bar > button[data-page="back"], .fn-page-bar > button[data-page="on"] { font-size: 20px; line-height: 1; min-width: 32px; }
 .fn-page-bar > button[data-page="where"] { min-width: 64px; }
 .fn-page-bar > button:disabled { opacity: .35; cursor: default; }
+.fn-page-line { align-self: stretch; width: 1px; margin: 4px 3px; background: var(--forma-background-modifier-border, #d8d8de); }
 .fn-page-bar > input { width: 64px; height: 28px; margin: 0; padding: 0 4px; text-align: center; font: inherit; }
 .fn-page-bar.fn-page-touch { font-size: 16px; }
 .fn-page-bar.fn-page-touch > button { height: 44px; min-width: 44px; }
 .fn-page-bar.fn-page-touch > button[data-page="where"] { min-width: 80px; }
 .fn-page-bar.fn-page-touch > input { width: 80px; height: 44px; font-size: 16px; }
+/* Under a page on a phone's note page: part of the text, not over the map. */
+.fn-page-bar.fn-page-inline { position: static; width: max-content; max-width: 100%; margin: 6px 0 4px; }
 .fn-pic-bar button svg { width: 15px; height: 15px; }
 .fn-pic-more { position: absolute; top: calc(100% + 4px); left: 0; display: flex; flex-direction: column; padding: 2px; background: var(--forma-background-primary, #ffffff); border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; box-shadow: 0 2px 6px rgba(0,0,0,.15); }
 .fn-pic-more.fn-above { top: auto; bottom: calc(100% + 4px); }

@@ -1,7 +1,9 @@
-// The pages of the PDFs on the space (docs/design/read-pdf.md, step R2), for the free files (files.ts): each Node that
-// shows a page has one spot here, which asks the plugin's PdfPages for the picture, puts it on the page as it comes and
-// knows which page this device left it at. Only pictures are on the space: PdfPages opens and closes the PDFs. A PDF out
-// of sight asks for nothing, and a sharper picture is asked for once the view is still.
+// The pages of the PDFs on the space (docs/design/read-pdf.md, steps R2 and R4): each page shown has one spot here, which
+// asks the plugin's PdfPages for the picture, puts it on the page as it comes and knows which page this device left it at.
+// Only pictures are on the space: PdfPages opens and closes the PDFs. A PDF out of sight asks for nothing, and a sharper
+// picture is asked for once the view is still. A PDF read full screen (ui/pdfview.ts) has a place of its own here (book).
+// The free files (files.ts) keep one of these for their pages, drawn here (draw); the pages in note boxes and Nodes are
+// HTML, which screen/pdfnotes.ts finds and hands over as faces (attach), with one of these of its own.
 
 import { decoded } from '../../attach/draw';
 import { fileOfTarget, startPage } from '../../attach/pdfline';
@@ -9,6 +11,7 @@ import { type PdfAsk, type PdfPlace, type PdfShown, type PdfTrouble, troubleText
 import type { PdfService } from '../../attach/pdfreads';
 import type { Size } from '../../attach/imagesize';
 import type { Rect } from '../../attach/resize';
+import type { ReadBook } from '../../ui/pdfview';
 import { drawRange, meets } from '../cull';
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -34,26 +37,44 @@ export interface PdfSurface {
   later(ms: number, f: () => void): () => void;
 }
 
+/** What a spot's page is drawn on: the SVG of a free page, or the box in a note's or a Node's text. */
+export interface PageFace {
+  /** Is a picture on it? */
+  has(): boolean;
+  /** Puts the picture at [url] on it; null takes it off. */
+  picture(url: string | null): void;
+  /** Words where the picture would be: the file's name, or why a page cannot be shown. */
+  words(text: string): void;
+  /** Where it is: [pages] is null while that is not known. */
+  count(page: number, pages: number | null): void;
+}
+
+/** The vault file a spot's page is of, null when there is none ([stamp] changes when the file does). */
+export type PdfFile = () => { path: string; stamp: string; bytes: number } | null;
+
+/** Whether a spot is in sight, and how many screen pixels wide its page is. */
+export type PdfSight = () => { seen: boolean; wide: number };
+
 /** A page is drawn sharp when it takes more screen pixels than this (the plain picture is 800 wide). */
 const SHARP_FROM = 1000;
 /** The view counts as still after this long without a move (ms). */
 const STILL = 200;
 
-interface Face { image: SVGImageElement; name: SVGTextElement; label: SVGSVGElement; labelBack: SVGRectElement; labelText: SVGTextElement; labelled: boolean; file: string }
+/** A face on a spot: [url] is the picture asked to be shown last (an older one that decodes late is not put over it). */
+interface Face { on: PageFace; name: string; url: string | null }
 interface Spot {
   id: string;
   target: string;
   place: PdfPlace;
-  box: Rect;
-  face: Face | null;
+  find: PdfFile;
+  sight: PdfSight;
+  faces: Face[];
   pages: number | null;
   /** Why the whole PDF is a card instead (not 'page': one page that cannot be shown says so where it would be). */
   trouble: PdfTrouble | null;
   sharp: boolean;
   /** The page asked for last. */
   asked: number | null;
-  /** The picture asked to be shown last (an older one that decodes late is not put over it). */
-  url: string | null;
 }
 
 export class PdfSpots {
@@ -61,27 +82,39 @@ export class PdfSpots {
   private still: (() => void) | null = null;
   /** Show pages is waiting for these PDFs' first page. */
   private readonly waiting = new Set<() => void>();
+  /** What ends each PDF open full screen. */
+  private readonly books = new Set<() => void>();
 
   constructor(private readonly s: PdfSurface) {}
 
   get supported(): boolean { return this.s.service !== null; }
 
-  private spot(id: string, target: string, box: Rect): Spot | null {
+  /** Is one open full screen? */
+  get reading(): boolean { return this.books.size > 0; }
+
+  private spot(id: string, target: string, sight: PdfSight, find: PdfFile = () => this.s.file(this.spots.get(id)?.target ?? target)): Spot | null {
     const service = this.s.service;
     if (!service) return null;
     let spot = this.spots.get(id);
     if (spot && fileOfTarget(spot.target) !== fileOfTarget(target)) { this.drop(id); spot = undefined; }
     if (!spot) {
-      const made: Spot = { id, target, box, face: null, pages: null, trouble: null, sharp: false, asked: null, url: null, place: service.pages.place(() => this.refresh(made)) };
+      const made: Spot = { id, target, find, sight, faces: [], pages: null, trouble: null, sharp: false, asked: null, place: service.pages.place(() => this.refresh(made)) };
       this.spots.set(id, spot = made);
     }
     spot.target = target;
-    spot.box = box;
-    spot.sharp = this.sharpFor(box);
+    spot.find = find;
+    spot.sight = sight;
+    spot.sharp = sight().wide > SHARP_FROM;
     return spot;
   }
 
-  private sharpFor(box: Rect): boolean { return box.w * this.s.density() > SHARP_FROM; }
+  /** A free page's sight: its box on the map. */
+  private onMap(box: Rect): PdfSight {
+    return () => {
+      const view = this.s.visible();
+      return { seen: !view || meets(drawRange(view), box), wide: box.w * this.s.density() };
+    };
+  }
 
   private drop(id: string): void {
     this.spots.get(id)?.place.close();
@@ -105,6 +138,49 @@ export class PdfSpots {
     return Math.min(n, this.spots.get(id)?.pages ?? n);
   }
 
+  /**
+   * Node [id]'s PDF to be read full screen, from the page it is at: a place of its own, drawn sharp and first. Opening it
+   * and turning it is reading it (section 6), and the page it is left at is the page the Node is at. [told] runs when
+   * there is something new, [gone] when the space goes. Null where there is no PDF.js.
+   */
+  book(id: string, target: string, told: () => void, gone: () => void, find: PdfFile = () => this.s.file(target)): ReadBook | null {
+    const service = this.s.service;
+    if (!service) return null;
+    const place = service.pages.place(told);
+    let page = this.pageOf(id, target), pages: number | null = null, counted = false;
+    const close = (): void => {
+      if (!this.books.delete(end)) return;
+      place.close();
+      this.s.changed();
+    };
+    const end = (): void => { close(); gone(); };
+    this.books.add(end);
+    this.s.changed();
+    return {
+      now: () => {
+        const file = find();
+        const shown = place.want(file && { ...file, page, sharp: true, front: true });
+        if (!file) return { ...shown, page, pages, trouble: 'unread' };
+        if (shown.pages !== null) { pages = shown.pages; page = shown.page; }
+        if (!counted && pages !== null) { counted = true; service.read(file.path, page, pages); }
+        return { ...shown, page, pages };
+      },
+      turn: (n) => {
+        const file = find();
+        if (!file || pages === null || !Number.isFinite(n)) return false;
+        const to = Math.min(pages, Math.max(1, Math.round(n)));
+        if (to === page) return false;
+        page = to;
+        this.s.memory.set(this.s.mapPath(), id, page);
+        service.read(file.path, page, pages);
+        const spot = this.spots.get(id);
+        if (spot) this.refresh(spot);
+        return true;
+      },
+      close,
+    };
+  }
+
   /** Turns Node [id] to page [n]; not a change to the file. Whether it moved. */
   turn(id: string, n: number): boolean {
     const spot = this.spots.get(id);
@@ -112,7 +188,7 @@ export class PdfSpots {
     const page = Math.min(spot.pages, Math.max(1, Math.round(n)));
     if (page === this.pageOf(id, spot.target)) return false;
     this.s.memory.set(this.s.mapPath(), id, page);
-    const file = this.s.file(spot.target);
+    const file = spot.find();
     if (file) this.s.service!.read(file.path, page, spot.pages);
     this.refresh(spot);
     this.s.changed();
@@ -143,30 +219,51 @@ export class PdfSpots {
     const labelText = el('text', { x: '-12', y: '-10', 'text-anchor': 'end', 'font-size': '11', 'font-family': 'sans-serif', fill: '#ffffff' });
     label.append(labelBack, labelText);
     face.appendChild(label);
-    const spot = this.spot(id, target, box);
+    const spot = this.spot(id, target, this.onMap(box));
     if (spot) {
-      spot.face = { image, name: words, label, labelBack, labelText, labelled: !picked, file: name };
-      spot.url = null;
+      const on: PageFace = {
+        has: () => image.hasAttribute('href'),
+        picture: (url) => { if (url) image.setAttribute('href', url); else image.removeAttribute('href'); },
+        words: (text) => { words.textContent = text; },
+        count: (page, pages) => {
+          const t = pages === null ? '' : `${page} / ${pages}`;
+          label.style.display = t && !picked ? '' : 'none';
+          labelText.textContent = t;
+          const w = t.length * 6 + 12;
+          labelBack.setAttribute('x', `${-6 - w}`);
+          labelBack.setAttribute('width', `${w}`);
+        },
+      };
+      spot.faces = [{ on, name, url: null }];
       this.refresh(spot);
     }
     return face;
   }
 
-  /** Node [id] is drawn as the card of a PDF that could not be shown: it is asked for again now and then. */
-  retry(id: string, target: string, box: Rect): void {
-    const spot = this.spot(id, target, box);
+  /**
+   * The page [id] of the PDF written as [target] shows on [faces] (the same page may be on the map and on a phone's note
+   * page at once). [find] is its file as seen from the text it is written in.
+   */
+  attach(id: string, target: string, find: PdfFile, sight: PdfSight, faces: readonly { on: PageFace; name: string }[]): void {
+    const spot = this.spot(id, target, sight, find);
     if (!spot) return;
-    spot.face = null;
+    spot.faces = faces.map((f) => spot.faces.find((x) => x.on === f.on) ?? { on: f.on, name: f.name, url: null });
     this.refresh(spot);
   }
 
-  /** Says what [spot] shows now and puts what there is on its elements. */
+  /** Node [id] is drawn as the card of a PDF that could not be shown: it is asked for again now and then. */
+  retry(id: string, target: string, box: Rect): void {
+    const spot = this.spot(id, target, this.onMap(box));
+    if (!spot) return;
+    spot.faces = [];
+    this.refresh(spot);
+  }
+
+  /** Says what [spot] shows now and puts what there is on its faces. */
   private refresh(spot: Spot): void {
     if (this.spots.get(spot.id) !== spot) return;
-    const file = this.s.file(spot.target);
-    const view = this.s.visible();
-    const seen = !view || meets(drawRange(view), spot.box);
-    const ask: PdfAsk | null = file && seen ? { ...file, page: this.pageOf(spot.id, spot.target), sharp: spot.sharp } : null;
+    const file = spot.find();
+    const ask: PdfAsk | null = file && spot.sight().seen ? { ...file, page: this.pageOf(spot.id, spot.target), sharp: spot.sharp } : null;
     const shown = spot.place.want(ask);
     if (!ask) return;
     spot.asked = ask.page;
@@ -177,24 +274,26 @@ export class PdfSpots {
       spot.trouble = trouble;
       this.s.redraw();
     }
-    if (spot.face) this.paint(spot, spot.face, shown);
+    for (const face of spot.faces) this.paint(spot, face, shown);
     if (news) this.s.changed();
   }
 
   private paint(spot: Spot, face: Face, shown: PdfShown): void {
+    // (The whole PDF cannot be shown: a free one is drawn again as its card; a page in a text says why, at its size.)
+    const why = spot.trouble ?? (shown.trouble === 'page' ? 'page' : null);
     const url = shown.picture?.url ?? null;
-    if (shown.trouble === 'page') {
-      face.image.removeAttribute('href');
-      face.name.textContent = troubleText('page');
-      spot.url = null;
-    } else if (url && url !== spot.url) {
+    if (why) {
+      face.on.picture(null);
+      face.on.words(troubleText(why));
+      face.url = null;
+    } else if (url && url !== face.url) {
       // A picture that is there is swapped for the next one only once that one can be drawn, so nothing flashes.
-      const first = !face.image.hasAttribute('href');
-      spot.url = url;
+      const first = !face.on.has();
+      face.url = url;
       const put = (): void => {
-        if (spot.face !== face || spot.url !== url) return;
-        face.image.setAttribute('href', url);
-        face.name.textContent = '';
+        if (!spot.faces.includes(face) || face.url !== url) return;
+        face.on.picture(url);
+        face.on.words('');
       };
       if (first) put();
       else {
@@ -202,13 +301,8 @@ export class PdfSpots {
       }
     }
     // (Turned on from a page that cannot be shown: its sentence goes while the next one is drawn.)
-    if (shown.trouble !== 'page' && !face.image.hasAttribute('href') && !url) face.name.textContent = face.file;
-    const words = shown.pages === null ? '' : `${shown.page} / ${shown.pages}`;
-    face.label.style.display = words && face.labelled ? '' : 'none';
-    face.labelText.textContent = words;
-    const w = words.length * 6 + 12;
-    face.labelBack.setAttribute('x', `${-6 - w}`);
-    face.labelBack.setAttribute('width', `${w}`);
+    if (!why && !face.on.has() && !url) face.on.words(face.name);
+    face.on.count(shown.page, spot.trouble ? null : shown.pages);
   }
 
   /** The page Node [id] is at was turned by another tab of the space: what is shown here follows. */
@@ -223,7 +317,7 @@ export class PdfSpots {
     this.still = this.spots.size === 0 ? null : this.s.later(STILL, () => {
       this.still = null;
       for (const spot of this.spots.values()) {
-        spot.sharp = this.sharpFor(spot.box);
+        spot.sharp = spot.sight().wide > SHARP_FROM;
         this.refresh(spot);
       }
     });
@@ -231,8 +325,8 @@ export class PdfSpots {
 
   /** The shape of the page [target] starts at, or why it cannot be had: for Show pages, before anything is written.
    *  Null when the screen went meanwhile. */
-  shape(target: string, page: number): Promise<{ size: Size } | { trouble: PdfTrouble } | null> {
-    const service = this.s.service, file = this.s.file(target);
+  shape(target: string, page: number, find: PdfFile = () => this.s.file(target)): Promise<{ size: Size } | { trouble: PdfTrouble } | null> {
+    const service = this.s.service, file = find();
     if (!service || !file) return Promise.resolve({ trouble: service ? 'unread' : 'noreader' });
     return new Promise((done) => {
       const place = service.pages.place(() => ask());
@@ -252,6 +346,7 @@ export class PdfSpots {
 
   /** Another file, or the screen goes: everything is given up. */
   reset(): void {
+    for (const end of [...this.books]) end();
     this.still?.();
     this.still = null;
     for (const cancel of [...this.waiting]) cancel();

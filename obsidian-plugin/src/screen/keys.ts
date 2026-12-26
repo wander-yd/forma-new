@@ -12,7 +12,7 @@ import type { ScreenParts } from './parts';
 
 /** The keys of the map: the ones taken before the app's keymap, the ones the map hears itself, and the quick keys on hover. */
 export class ScreenKeys {
-  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boundaries' | 'boxes' | 'commands' | 'connectors' | 'contentEl' | 'display' | 'doorJoin' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'links' | 'menus' | 'nodeDrag' | 'notePages' | 'objects' | 'places' | 'preview' | 'render' | 'screenPictures' | 'revealSoon' | 'scale' | 'shell' | 'where' | 'widthDrag'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'bars' | 'boundaries' | 'boxes' | 'commands' | 'connectors' | 'contentEl' | 'display' | 'doorJoin' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'links' | 'menus' | 'nodeDrag' | 'notePages' | 'objects' | 'pdfNotes' | 'places' | 'preview' | 'render' | 'screenPictures' | 'revealSoon' | 'scale' | 'shell' | 'where' | 'widthDrag'>) {}
 
   /** The mouse's place in the window while it is over the map (null: not over it, or a finger). */
   mouseAt: { x: number; y: number } | null = null;
@@ -80,15 +80,15 @@ export class ScreenKeys {
     // Ctrl+X must not cut what is selected under it. Over the "Keys" window they are the page's (Ctrl+C copies its words):
     // a key read there and tried must not change the map behind it.
     // So does a picture being cropped (the crop frame has the keys; Done writes it), and a phone's crop screen.
-    // A flowchart full screen: its box for words keeps the text clipboard (true: not ours); nothing changes the map under it.
-    return keys.map((k) => ({ ...k, run: (e) => (this.s.contentEl.querySelector('.fn-flows') ? typingIn(this.s.contentEl.ownerDocument.activeElement)
+    // A flowchart or a PDF full screen: its box for words keeps the text clipboard (true: not ours); nothing changes the map under it.
+    return keys.map((k) => ({ ...k, run: (e) => (this.s.contentEl.querySelector('.fn-flows, .fn-reader') ? typingIn(this.s.contentEl.ownerDocument.activeElement)
       : this.s.screenPictures.row.cropping || this.s.contentEl.querySelector('.fn-pview, .fn-pcrop') ? false
       : this.s.contentEl.ownerDocument.querySelector('.forma-keysheet') ? true : k.run(e)) }));
   }
 
   /** Keys follow Xmind Android's table (the XMind research notes (not published)). */
   press(e: KeyboardEvent): void {
-    if (this.s.contentEl.querySelector('.fn-flows')) return; // a flowchart full screen lies over the map (it has its own keys)
+    if (this.s.contentEl.querySelector('.fn-flows, .fn-reader')) return; // a flowchart or PDF full screen lies over the map (it has its own keys)
     // A picture being cropped on the map has every key (the frame hears them itself while it has the focus).
     if (this.s.screenPictures.row.cropping) { e.preventDefault(); this.s.screenPictures.row.key(e); return; }
     // Escape closes the ⋯ list over a picture first.
@@ -138,7 +138,7 @@ export class ScreenKeys {
     else if (e.altKey && !e.shiftKey && k === 'ArrowDown' && this.s.host.selected && this.s.doors.isDoor(this.s.host.selected)) run = () => { void this.s.doors.open(this.s.host.selected!); };
     else if (k === 'Escape' && [this.s.gestures.escape(), this.s.objects.cancelDrag()].includes(true)) run = () => {}; // both: a Node lifted over a board ends in each
     // Page Up / Page Down turn the PDF page that is selected.
-    else if ((k === 'PageUp' || k === 'PageDown') && this.s.host.selectedIds.length === 1 && this.s.freeFiles.pageBar(this.s.host.selectedIds[0])) run = () => { this.s.freeFiles.turnBy(this.s.host.selectedIds[0], k === 'PageUp' ? -1 : 1); };
+    else if ((k === 'PageUp' || k === 'PageDown') && this.s.host.selectedIds.length === 1 && this.pages(this.s.host.selectedIds[0])) run = () => { const id = this.s.host.selectedIds[0]; this.pages(id)?.turnBy(id, k === 'PageUp' ? -1 : 1); };
     else if (this.s.connectors.keyOn(k)) run = this.s.connectors.keyOn(k);
     else if (this.s.boundaries.keyOn(k)) run = this.s.boundaries.keyOn(k);
     else if (k === 'Escape') {
@@ -174,6 +174,11 @@ export class ScreenKeys {
     e.preventDefault();
     e.stopPropagation();
     run();
+  }
+
+  /** What Page Up and Page Down turn for Node [id]: a free PDF, a page in its note or title, or nothing. */
+  private pages(id: string): { turnBy(id: string, by: 1 | -1): unknown } | undefined {
+    return [this.s.freeFiles, this.s.pdfNotes].find((p) => p.pageBar(id));
   }
 
   /** Is Node [id] drawn (with one branch shown, or Nodes hidden by Hide Done or a filter, an arrow key must not land on one that is out of sight)? */
