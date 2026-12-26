@@ -8,8 +8,9 @@ import { periodAt, periodLabel, parentOf } from '../when';
 import { addDays, daysBetween, mondayOf, monthShort } from '../core/days';
 import { type Entry, type LevelCard, Reading, inOrder } from './levels';
 
-/** So many lines a cell has, for bars, cards and "+ N more". */
+/** So many lines a cell has, for bars, cards and "+ N more"; bars have two at most, so one is left for the day's own. */
 export const SLOTS = 3;
+const BAR_LINES = SLOTS - 1;
 
 export interface CalendarDay {
   day: string;
@@ -89,34 +90,40 @@ export function calendarPage(sheet: RawSheet, month: string, today: string, only
     })).filter((g, i) => i === 0 || g.cards.length > 0),
     weeks: weeks.map((key, w): CalendarWeek => {
       const monday = mondays[w], sunday = addDays(monday, 6);
-      const ends: number[] = []; // the last column taken in each line
       const lines: CalendarBar[] = [];
-      // Line by line, from the left: a bar takes the first line free where it starts.
-      const here = bars.filter((b) => b.start <= sunday && b.end >= monday)
-        .map((b) => ({ b, from: Math.max(0, daysBetween(monday, b.start)), to: Math.min(6, daysBetween(monday, b.end)) }));
-      for (const { b, from, to } of here.sort((x, y) => x.from - y.from)) {
-        let line = 0;
-        while (ends[line] !== undefined && ends[line] >= from) line++;
-        ends[line] = to;
-        lines.push({ card: b.at, from, to, line, before: b.start < monday, after: b.end > sunday });
+      const taken = Array.from({ length: BAR_LINES }, () => new Array<boolean>(7).fill(false));
+      const hidden = new Array<number>(7).fill(0); // bars with no line left, by day
+      // In their order, so those still to do come first. A bar with no line for some of its days is drawn on the rest.
+      for (const b of bars.filter((x) => x.start <= sunday && x.end >= monday)) {
+        const last = Math.min(6, daysBetween(monday, b.end));
+        for (let i = Math.max(0, daysBetween(monday, b.start)); i <= last;) {
+          // The line that is free longest from this day.
+          let line = 0, to = i - 1;
+          taken.forEach((used, l) => {
+            let end = i - 1;
+            while (end < last && !used[end + 1]) end++;
+            if (end > to) [line, to] = [l, end];
+          });
+          if (to < i) { hidden[i++]++; continue; }
+          taken[line].fill(true, i, to + 1);
+          lines.push({ card: b.at, from: i, to, line, before: b.start < addDays(monday, i), after: b.end > addDays(monday, to) });
+          i = to + 1;
+        }
       }
-      const shown = SLOTS - 1; // bars have two lines at most: one is left for the day's own
       return {
         key, name: weekName(key, month), out: parentOf(key) !== month,
-        bars: lines.filter((b) => b.line < shown),
+        bars: lines,
         days: Array.from({ length: 7 }, (_, i): CalendarDay => {
           const day = addDays(monday, i);
-          const over = lines.filter((b) => b.from <= i && i <= b.to);
-          const hidden = over.filter((b) => b.line >= shown).length;
-          const taken = Math.max(0, ...over.filter((b) => b.line < shown).map((b) => b.line + 1));
+          const over = Math.max(0, ...lines.filter((b) => b.from <= i && i <= b.to).map((b) => b.line + 1));
           const cards = inOrder(days.get(day) ?? []);
-          const free = SLOTS - taken;
-          const fit = hidden === 0 && cards.length <= free ? cards.length : Math.min(cards.length, free - 1);
+          const free = SLOTS - over;
+          const fit = hidden[i] === 0 && cards.length <= free ? cards.length : Math.min(cards.length, free - 1);
           const d = +day.slice(8);
           return {
             day, name: d === 1 ? `1 ${monthShort(+day.slice(5, 7))}` : String(d),
             out: day.slice(0, 7) !== month, current: day === today,
-            lines: taken, cards: cards.slice(0, fit), more: cards.length - fit + hidden,
+            lines: over, cards: cards.slice(0, fit), more: cards.length - fit + hidden[i],
           };
         }),
       };

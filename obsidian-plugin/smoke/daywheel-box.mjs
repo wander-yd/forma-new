@@ -550,6 +550,22 @@ export async function daywheelBoxChecks({ part, open, same, ok }) {
     same(await times(m, ['talk']), { talk: '2027-08-10/2027-08-21' }, 'let go on the bar\'s own line, a day further');
     await page.keyboard.press('Control+z');
     await settle(page);
+    // The same from one box's calendar into another's: it still moves by as far as it was carried.
+    const second = await m(() => { const i = map.addDaywheel(940, 200); map.resizeDaywheel(i, 900, 560); map.setDaywheelLook(i, 'calendar'); map.look(-20, 140, 0.6); return i; });
+    await settle(page);
+    const other = page.locator(`.fdw[data-daywheel-box="${second}"]`), first = page.locator('.fdw').first();
+    await other.locator('.fpl-step', { hasText: 'Q3' }).click();
+    await other.locator('.fpl-colname[data-go="2027-08"]').click();
+    await settle(page);
+    const held = await first.locator('.fpl-calday[data-col="2027-08-11"]').boundingBox();
+    const row = await first.locator('.fpl-calbar .ft-card').first().boundingBox();
+    const there = await other.locator('.fpl-calday[data-col="2027-08-12"]').boundingBox();
+    await mouseDrag(page, { x: held.x + held.width / 2, y: row.y + row.height / 2 }, { x: there.x + there.width / 2, y: there.y + there.height - 6 });
+    same(await times(m, ['talk']), { talk: '2027-08-10/2027-08-21' }, 'a bar let go in another box moves a day, not to that day');
+    await page.keyboard.press('Control+z');
+    await settle(page);
+    await m(() => { map.undo(); map.undo(); map.undo(); map.look(-60, 140, 1); }); // (the second box: added, sized, its look)
+    await settle(page);
     // A Node of the map: onto a day, and after the drag of a bar it starts where it is let go.
     await day('2027-08-12').scrollIntoViewIfNeeded();
     await m(() => map.look(-300, -90, 0.7)); // (the Node and the box both in sight)

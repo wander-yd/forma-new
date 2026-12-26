@@ -169,7 +169,7 @@ export class DaywheelBoxes implements SpaceObject<TimeDrop> {
       cell: () => null, // (the columns of the boards and Sprint boxes are not for these cards)
       takes: (_id, x, y) => (this.drop = this.dropAt(this.carried, x, y) ?? null) !== null,
       take: () => { if (this.drop) this.dropIn(this.carried, this.drop); },
-      list: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fdw .pl-list, .fdw .fpl-calweeks') ?? null,
+      list: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fdw .pl-list, .fdw .fpl-calweeks, .fdw .fpl-calany') ?? null,
       // (Only over the columns: beside them, the list of Add cards is not their edge.)
       scroller: (x, y) => this.at(x, y)?.closest<HTMLElement>('.fpl-scroll') ?? null,
       started: () => { for (const { levels } of this.shown.values()) levels.hold(true); },

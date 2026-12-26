@@ -65,6 +65,15 @@ assert.deepEqual(bars(full), ['W2 a 0-4 line 0', 'W2 b 1-3 line 1'], 'bars have 
 assert.deepEqual(cells(full), { '08-11': '+5', '08-12': '+1', '08-13': 'one, two', '08-25': 's1, s2, s3' }, '"+ N more" counts the bars left out too');
 assert.equal(day(full, '08-09').more, 0);
 
+// A third bar over two that end early is drawn on the days where a line is free again.
+const later = calendarPage(sheet([node('a', on('08-09', '08-10')), node('b', on('08-09', '08-10')), node('c', on('08-10', '08-13'))]), '2027-08', TODAY);
+assert.deepEqual(bars(later), ['W2 a 0-1 line 0', 'W2 b 0-1 line 1', 'W2 c 2-4 line 0 <'], 'it starts on its first day with a free line');
+assert.deepEqual([day(later, '08-10').more, day(later, '08-11').more], [1, 0], 'only the day with no line left counts it');
+
+// Bars that are done give way to those that are not, even when they started earlier.
+const done = calendarPage(sheet([node('d1', on('08-09', '08-13'), true), node('d2', on('08-09', '08-13'), true), node('open', on('08-10', '08-12'))]), '2027-08', TODAY);
+assert.deepEqual(bars(done).filter((b) => b.includes('open')), ['W2 open 1-3 line 0'], 'the task still to do is drawn');
+
 // One branch only (Add view > Daywheel).
 assert.deepEqual(groups(calendarPage(map, '2027-08', TODAY, new Set(['Lamp']))), ['Any time in August: ']);
 

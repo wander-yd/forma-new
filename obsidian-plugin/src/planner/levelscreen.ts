@@ -89,6 +89,12 @@ const ADD = 'add', LEFT = 'left';
 const DOUBLE_MS = 500, DOUBLE_PX = 10;
 const LOOKS: readonly [DaywheelLook, string][] = [['columns', 'Columns'], ['wheel', 'Wheel'], ['calendar', 'Calendar']];
 
+/**
+ * The day of a calendar on which the card under the pointer was taken hold of, while the press lasts. Of no one screen:
+ * it may be let go on another box's calendar.
+ */
+let grabbed: Grabbed | null = null;
+
 /** What a level screen shows for this session only. */
 export interface LevelSession { at: string; whole: string[] }
 
@@ -118,8 +124,6 @@ export class LevelScreen {
   private filter: CandidateFilter = NO_FILTER;
   /** Cards are carried over it: what is drawn stays until they are let go. */
   private held = false;
-  /** The day of a calendar on which the card under the pointer was taken hold of, while the press lasts. */
-  private grabbed: Grabbed | null = null;
   /** The hours each task has on the day the Daywheel shows: its card says them. */
   private hours: { day: string; by: ReadonlyMap<string, number[]>; key: string } | null = null;
   /** The day's file could not be read (the Daywheel says so). */
@@ -571,7 +575,7 @@ export class LevelScreen {
     if (!root || !el) return null;
     const key = col?.dataset.col ?? this.at;
     const any = this.level === 'day' ? key !== this.at : key === this.at || col?.dataset.any !== undefined;
-    const times = movesTo(root, ids, key, any, (id) => this.standsIn.get(id), this.grabbed);
+    const times = movesTo(root, ids, key, any, (id) => this.standsIn.get(id), grabbed);
     if (!times) return null;
     this.over = el;
     el.classList.add(OVER);
@@ -623,14 +627,14 @@ export class LevelScreen {
   /** Notes the day of a calendar that [card] was pressed on, until the press ends. */
   private grab(card: HTMLElement, e: PointerEvent): void {
     const day = card.closest('.fpl-calweek') ? this.calendarDay(card, e.clientX)?.dataset.col : undefined;
-    this.grabbed = day ? { id: card.dataset.tcard!, day } : null;
+    grabbed = day ? { id: card.dataset.tcard!, day } : null;
     const win = card.ownerDocument.defaultView;
     if (!day || !win) return;
     // (After whoever lets the card go has asked where it went.)
     const done = (): void => {
       win.removeEventListener('pointerup', done, true);
       win.removeEventListener('pointercancel', done, true);
-      win.setTimeout(() => { if (this.grabbed?.day === day) this.grabbed = null; });
+      win.setTimeout(() => { if (grabbed?.day === day) grabbed = null; });
     };
     win.addEventListener('pointerup', done, true);
     win.addEventListener('pointercancel', done, true);
