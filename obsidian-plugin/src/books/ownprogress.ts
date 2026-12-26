@@ -101,7 +101,7 @@ const LAST = 3000;
 
 /** Writes the readings of this device, one after the other. */
 export class OwnProgress {
-  /** What is still to be written, by book. */
+  /** What is still to be written, by book: the last page turned, until it is in the file. */
   private readonly waiting = new Map<string, { path: string; reading: OwnReading }>();
   /** When each is written, and how often in a row it could not be. A book in a folder that is locked holds up no other. */
   private readonly timers = new Map<string, () => void>();
@@ -152,20 +152,19 @@ export class OwnProgress {
 
   private send(md5: string): void {
     this.disarm(md5);
-    const w = this.waiting.get(md5);
-    if (!w) return;
-    this.waiting.delete(md5);
     this.tail = this.tail.then(async () => {
+      const w = this.waiting.get(md5);
+      if (!w) return;
       try {
         await this.write(w);
         this.fails.delete(md5);
+        if (this.waiting.get(md5) === w) { this.waiting.delete(md5); this.disarm(md5); }
         // (Turned on while it was written after a failure: then nothing was set for it.)
-        if (this.waiting.has(md5) && !this.timers.has(md5)) this.arm(md5, QUIET);
+        else if (!this.timers.has(md5)) this.arm(md5, QUIET);
       } catch (e) {
         // Another program has the file open, or the disk is away. The place is kept on this device all the same.
         const fails = (this.fails.get(md5) ?? 0) + 1;
         this.fails.set(md5, fails);
-        if (!this.waiting.has(md5)) this.waiting.set(md5, w);
         this.arm(md5, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
         if (fails >= TELL && !this.told) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
       }

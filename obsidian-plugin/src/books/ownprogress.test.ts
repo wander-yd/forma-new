@@ -119,7 +119,7 @@ void (async () => {
     own.flush();
     own.save('b', reading({ at: NOW, percent: 51 }));
     await own.settled();
-    assert.deepEqual([writes, Object.fromEntries(json(text!).books.map((b) => [b.md5, b.percent]))], [4, { [A]: 51, [B]: 60 }]);
+    assert.deepEqual([writes, Object.fromEntries(json(text!).books.map((b) => [b.md5, b.percent]))], [3, { [A]: 51, [B]: 60 }], 'a place that is passed before its turn is not written');
 
     // the file is held by another program for a long time
     broken = 3;
@@ -195,6 +195,19 @@ void (async () => {
     const left = [...timers].filter((ms) => ms !== 3000);
     own.save('b', reading());
     assert.deepEqual([tries, left, [...timers].filter((ms) => ms !== 3000)], [2, [], []]);
+  }
+  { // read on while a write that fails is going on, and the tab is left: the later page is the one that is tried again
+    let broken = 2, text: string | null = null;
+    const file: OwnFile = { read: async () => text, write: async (t) => { await tick(); if (broken > 0) { broken--; throw new Error('in use'); } text = t; }, putAside: async () => {} };
+    const own = new OwnProgress({ file: async () => file, device: null, now: () => NOW, failed: () => {}, later: () => () => {} });
+    own.save('b', reading({ at: NOW - 9, percent: 10 }));
+    own.flush();
+    await tick();
+    own.save('b', reading({ at: NOW - 5, percent: 20 }));
+    own.flush();
+    await (own as unknown as { tail: Promise<void> }).tail;
+    await own.settled();
+    assert.equal(json(text!).books[0].percent, 20);
   }
   { // a disk that never answers does not keep Forma from closing
     const own = new OwnProgress({ file: () => new Promise(() => {}), device: null, now: () => NOW, failed: () => {}, later: (run, ms) => { const t = setTimeout(run, ms / 100); return () => { clearTimeout(t); }; } });
