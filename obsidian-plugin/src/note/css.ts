@@ -9,6 +9,13 @@
 
 import { fillCss } from './fill';
 
+/** The colours a diagram's drawing reads (Pele's variables), from the theme's own for diagrams (styles.css). */
+export const PELE = [
+  '--pele-bg: var(--forma-diagram-bg, #ffffff)', '--pele-fg: var(--forma-diagram-text, #222222)', '--pele-muted: var(--forma-diagram-muted, #5f6068)',
+  '--pele-line: var(--forma-diagram-line, #222222)', '--pele-surface: var(--forma-diagram-surface, #eeeeee)', '--pele-surface-alt: var(--forma-diagram-surface-alt, #e4e4e8)',
+  '--pele-border: var(--forma-diagram-border, #9a9ba3)', '--pele-accent: var(--forma-diagram-accent, #7b6cd9)', '--pele-font: sans-serif',
+].map((v) => `${v};`).join(' ');
+
 export const NOTE_CSS = `
 .fn-measure { position: absolute; left: 0; top: 0; width: 4000px; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
 .fn-measure .fn-note.fn-natural { display: inline-block; vertical-align: top; }
@@ -75,6 +82,21 @@ export const NOTE_CSS = `
 .fn-note .fn-table :is(th,td):empty::before { content: "\\200b"; }
 .fn-note .fn-table th { font-weight: 600; background: var(--forma-background-secondary, #eeeeee); }
 ${fillCss()}
+.fn-note .fn-diagram { margin: 2px 0; line-height: 1; white-space: normal; ${PELE} }
+.fn-note .fn-diagram > svg { display: block; max-width: 100%; height: auto; }
+.fn-note.fn-natural > .fn-diagram, .fn-note.fn-natural > .fn-diagram-edit { max-width: 600px; }
+.fn-editor .fn-diagram-edit { position: relative; }
+.fn-editor .fn-diagram-edit > .fn-diagram { cursor: pointer; }
+.fn-editor .fn-diagram-edit > .fn-code { max-width: 300px; }
+.fn-editor .fn-diagram-edit:not(.fn-in):not(.fn-plain) > .fn-code, .fn-editor .fn-diagram-edit.fn-plain:not(.fn-in) > .fn-diagram { display: none; }
+.fn-editor .fn-diagram-edit > .fn-diagram-why:empty { display: none; }
+.fn-editor .fn-diagram-tools { display: none; position: absolute; z-index: 7; top: 0; right: 0; gap: 4px; white-space: nowrap; user-select: none; -webkit-user-select: none; }
+.fn-editor .fn-diagram-edit.fn-picked > .fn-diagram-tools { display: flex; }
+.fn-editor .fn-diagram-tools button { margin: 0; padding: 3px 8px; border: 1px solid var(--forma-background-modifier-border, #d8d8de); border-radius: 6px; background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15); font: 13px sans-serif; cursor: pointer; }
+@media (pointer: coarse) { .fn-editor .fn-diagram-tools button { min-width: 44px; min-height: 44px; } }
+.fn-note.fn-natural > .fn-diagram-bad { max-width: 300px; }
+.fn-note .fn-diagram-why { color: var(--forma-text-error, #c9302c); font-size: 0.85em; }
+.fn-note.fn-root .fn-diagram { background: var(--forma-background-primary, #ffffff); color: var(--forma-text-normal, #222222); border-radius: 4px; }
 .fn-note .fn-code { margin: 0; padding: 2px 4px; border-radius: 3px; background: var(--forma-background-secondary, #eeeeee); font-family: var(--forma-font-monospace, ui-monospace, Menlo, Consolas, monospace); font-size: 0.92em; white-space: pre-wrap; }
 .fn-note code { font-family: var(--forma-font-monospace, ui-monospace, Menlo, Consolas, monospace); font-size: 0.92em; }
 .fn-note :not(pre) > code { padding: 0 2px; border-radius: 3px; background: var(--forma-background-secondary, #eeeeee); }

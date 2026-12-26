@@ -760,6 +760,8 @@ export class NotePage {
       if (link) { e.preventDefault(); this.host.openLink(link.getAttribute('data-href') ?? '', id); return; }
       const card = t.closest('.fn-media[data-play], .fn-video[data-play]');
       if (card) { this.host.playCard(card as HTMLElement, () => this.play(card as HTMLElement)); return; }
+      const drawing = t.closest('.fn-diagram')?.querySelector('svg');
+      if (drawing) { this.viewer.openDiagram(drawing); return; }
       const img = t.closest('img.fn-img') as HTMLImageElement | null;
       if (img) { this.showPicture(id, img); return; }
       // Anywhere else in the text (or the space below it): type there.

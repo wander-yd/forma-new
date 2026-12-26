@@ -1,6 +1,6 @@
 # 流程图和 Mermaid
 
-**状态（2026-12-26）：设计定了，什么都还没做。Andrew 选了 B：点着做，自动排好（第 7 节）。** 步骤在第 10 节：2026-12-26 他说六步全部做，按顺序，不用每步再问。
+**状态（2026-12-26）：M1（把 Mermaid 画成图）做好了，M2–M6 还没做。Andrew 选了 B：点着做，自动排好（第 7 节）。** 步骤在第 10 节：2026-12-26 他说六步全部做，按顺序，不用每步再问。
 
 > 仓库里的这份是正本。相关：[connectors.md](connectors.md)（两样东西之间的线）、[drawing.md](drawing.md)（用笔画）、[picture-tools.md](picture-tools.md)（图片上方的按钮）、[note-editor.md](note-editor.md)、[embedded-markdown.md](embedded-markdown.md)。读的代码：`main` 2a74972（0.5.74）。图是真的 Forma 画面加上画上去的图和按钮，源文件在 `flowchart/source/`。
 
@@ -151,3 +151,13 @@ Mermaid 代码在 Forma 里直接变成图。流程图还可以点着做：点�
 - 图没有自己的大小设置，跟着 note box 的宽度：Mermaid 代码里没有地方写大小，写了 Obsidian 也看不懂。
 - 步骤不能连到 space 上的 Node。要跳过去，把 note box 用自由连线接到 Node。
 - 不做“流程图变成 Node”和反过来。想要再另外设计。
+
+### M1 做的时候（2026-12-26）
+
+- M1 已经带两个按钮 **Code** 和 **Full screen**（在编辑 note box 时点图出现）。没有 Code 就改不了图里的代码。M2 再加 Copy、⋯ 和贴上。
+- 电脑上全屏：先进入编辑，再点图。在 space 上点一下仍然是选中 note box。手机在笔记页里点图。
+- 图里 `click` 写的链接暂时点不了（`links: false`），免得绕开 Forma 自己开链接的路。
+- 图里的字是 13 px，和 note 的字一样大。
+- 画图的程序第一次用到时才载入，打开文件时可能先闪一下代码。
+- 把只有图的 note box **拖到 Node 上**，标题仍是第一行（和以前一样）；只有 Turn into map、Turn into Kanban 会写 Flowchart / Diagram。
+- 缩得很小时，图照样缩小，没有变成灰块。

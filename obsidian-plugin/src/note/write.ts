@@ -16,6 +16,7 @@ import { boxOf, takesBox, withBox } from './checkbox';
 import { isLeafTask, isReference, isTaskChild, rolledStatus, taskOf } from '../board/model';
 import { withLineId } from './syntax/lineid';
 import { titleForNote } from '../attach/free';
+import { wholeDiagram } from './diagram';
 
 /** 1. / a. / i. for the first three levels, then bullets. */
 function marker(depth: number, n: number): string {
@@ -333,16 +334,23 @@ function writeList(sibs: RawTopic[], ctx: Ctx, out: Out[]): void {
     // (A code block of its own is a title with all its lines; one line alone is words.)
     const fence = !!ctx.evenly && FENCE.test(title) && !(t.title ?? '').trim().includes('\n');
     let line: string;
-    if (!fence && s && !isMadeRoot(s) && title === s.title && tp.indent === s.indent && tp.head === s.head) {
+    // The name of a diagram's Node (parse.ts diagramTopic) was never a line of the text: its source has an empty one.
+    const nameOnly = !!s && s.line === '' && s.n >= 0 && s.title !== '';
+    if (!fence && s && !isMadeRoot(s) && !nameOnly && title === s.title && tp.indent === s.indent && tp.head === s.head) {
       line = s.line; // untouched: as typed, byte for byte
-    } else if (!fence && s && !isMadeRoot(s) && title === s.title && s.line.startsWith(s.indent + s.head) && (!shown || isHead(s.head) === isHead(tp.head))) {
+    } else if (!fence && s && !isMadeRoot(s) && !nameOnly && title === s.title && s.line.startsWith(s.indent + s.head) && (!shown || isHead(s.head) === isHead(tp.head))) {
       line = tp.indent + tp.head + s.line.slice(s.indent.length + s.head.length);
     } else {
       line = withLineId(tp.indent + tp.head + (shown ? safeTitle(title, tp.head, fence) : title), s?.lid ?? movedId(t, ctx)); // an edited title keeps the line's id
     }
-    out.push({ gap: s ? s.gap ?? [] : shown && isHead(tp.head) && out.length > 0 ? [''] : [], line, id: t.id });
     const own = srcOf(t);
-    if (!ctx.how?.silent.has(t.id)) noteLines(note, own, tp.indent, tp.style !== undefined, out);
+    const silent = !!ctx.how?.silent.has(t.id);
+    // It stays out of the text while it stands as it was made, over its diagram.
+    const made = nameOnly && title === s.title && tp.indent === s.indent && tp.head === s.head && !silent && wholeDiagram(note) !== null;
+    const at = out.length;
+    if (!made) out.push({ gap: s ? s.gap ?? [] : shown && isHead(tp.head) && out.length > 0 ? [''] : [], line, id: t.id });
+    if (!silent) noteLines(note, own, tp.indent, tp.style !== undefined, out);
+    if (made && out.length > at) out[at] = { ...out[at], gap: [...(s.gap ?? []), ...out[at].gap], id: t.id };
     writeList(attached(t), {
       parent: own, fromIndent: own?.indent ?? tp.indent, toIndent: tp.indent,
       parentIsItem: tp.style !== undefined, depth: ctx.depth + 1, numbered: t[NUMBERS_KEY] !== undefined,
