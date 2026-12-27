@@ -120,8 +120,8 @@ export class Mover {
   private tail: Promise<unknown> = Promise.resolve();
   /** What the files say that were read before, while they stay as they were. */
   private readonly said = new Map<string, { mtime: number; size: number; said: Said }>();
-  /** Files that cannot be read, as they were when that was said. */
-  private readonly unread = new Map<string, string>();
+  /** Spaces that are broken, as they were when that was said: said once, not after every move. */
+  private readonly broken = new Map<string, string>();
   /** The last go, to be taken back. */
   private last: { moves: Move[]; changed: Map<string, Changed> } | null = null;
   /** The notes just written are looked at again; the next go does not wait for that but does it at once. */
@@ -262,7 +262,7 @@ export class Mover {
       }
       this.waiting = j.names;
       let done: Done | null;
-      if (j.go) done = await this.go(j.go, true);
+      if (j.go) { done = await this.go(j.go, true); if (done.later === undefined) await this.laggards(); }
       else {
         await this.wereDone();
         const moved = composed(this.waiting), links = await this.names();
@@ -289,6 +289,7 @@ export class Mover {
   }
 
   private async go(go: Go, again = false): Promise<Done> {
+    await this.again?.(); // (begun in this very job)
     this.going = go;
     try {
       this.note();
@@ -311,6 +312,8 @@ export class Mover {
       }
     }
     if (again) await this.wereDone();
+    // (What stayed is not tried again at the next start, when the links have to wait until then.)
+    if (left.length > 0) { this.going = go = { ...go, groups: [moved] }; this.noteNames(); }
     this.last = moved.length > 0 ? { moves: [...moved], changed: new Map() } : null;
     try {
       return { moved, left, ...(await this.follow(go, moved)) };
@@ -339,6 +342,7 @@ export class Mover {
   /** The links follow [moved], which are done, and the names that Forma gave files itself until now; then the go is over. */
   private async follow(go: Go, moved: readonly Move[]): Promise<Links> {
     const { host } = this;
+    await this.again?.();
     const failed: string[] = [], notes: { path: string; change: (text: string) => string }[] = [];
     const changed = new Map<string, Changed>();
     let links = 0, unchanged = 0, names: Move[] = [], mark = this.log.length;
@@ -348,9 +352,10 @@ export class Mover {
       do { mark = this.log.length; now = (await host.all()).items; } while (mark !== this.log.length);
       names = [...this.waiting];
       const here = this.follower();
-      // A name given after the move is one from where the file was before it, so it comes first: the first that fits counts.
+      // A name given after the move is one from where the file was before it, so it comes first: the first that fits counts
+      // (also when that is the very name it had).
       const theirs = moved.map(({ from, to, dir }): Move => ({ from: to, to: from, dir }));
-      const moves = [...composed(names).map((m) => ({ ...m, from: movedBy(m.from, theirs) })).filter((m) => m.from !== m.to), ...moved];
+      const moves = [...composed(names).map((m) => ({ ...m, from: movedBy(m.from, theirs) })), ...moved];
       const back = moves.map(({ from, to, dir }): Move => ({ from: to, to: from, dir }));
       const items = now.map((i) => ({ ...i, path: movedBy(i.path, back) }));
       const r = this.relink(items, moves, go.format), was = new Map(go.back ?? []);
@@ -359,9 +364,8 @@ export class Mover {
       if (unread.length > 0) {
         const still: FoundFile[] = [];
         await host.wait(UNREAD);
-        touched.push(...(await this.touched(unread, r, { was, at, unread: still })));
-        // (Said once: a file that is broken would be named after every move.)
-        for (const { path, mtime, size } of still) if (this.unread.get(at(path)) !== `${mtime} ${size}`) { this.unread.set(at(path), `${mtime} ${size}`); failed.push(at(path)); }
+        touched.push(...(await this.touched(unread, r, { was, at, unread: still, last: true })));
+        failed.push(...still.map((i) => at(i.path)));
       }
       if (!go.links) unchanged = touched.filter((t) => t.what === 'links').length;
       await this.each(touched.filter((t) => go.links || t.what === 'docs' || isMap(t.path)), async ({ path: old, what }) => {
@@ -377,7 +381,8 @@ export class Mover {
       });
     }
     this.going = this.unfinished = null;
-    this.waiting = this.waiting.filter((m) => !names.includes(m));
+    // (The links of a go were left because the person said so: a page's new name is another matter, and has its own turn.)
+    if (go.links || moved.length === 0) this.waiting = this.waiting.filter((m) => !names.includes(m));
     this.last = moved.length > 0 && names.length === 0 && mark === this.log.length ? { moves: [...moved], changed } : null;
     this.note();
     if (notes.length > 0) void this.lookAgain(notes);
@@ -408,32 +413,38 @@ export class Mover {
 
   /**
    * The notes and spaces whose text has to change for [r], by the path before the moves. [now]: they are done: where a file
-   * is now, what the go before changed in it (was), and the files that cannot be read (they are put there).
+   * is now, what the go before changed in it (was), and the files that cannot be read (they are put there; [last]: they are named then).
    */
-  private async touched(items: readonly FoundFile[], r: Relink, now?: { at: (path: string) => string; was: ReadonlyMap<string, Changed>; unread: FoundFile[] }): Promise<{ path: string; what: 'links' | 'docs' }[]> {
+  private async touched(items: readonly FoundFile[], r: Relink, now?: { at: (path: string) => string; was: ReadonlyMap<string, Changed>; unread: FoundFile[]; last?: boolean }): Promise<{ path: string; what: 'links' | 'docs' }[]> {
     const out: { path: string; what: 'links' | 'docs' }[] = [];
     const files = items.filter((i) => !i.dir && hasLinks(i.path));
     await this.each(files, async (i) => {
       const said = await this.saidBy(now?.at(i.path) ?? i.path, i);
-      if (!said) { now?.unread.push(i); return; }
+      if (said === 'broken') {
+        const stamp = `${i.mtime} ${i.size}`;
+        if (now && this.broken.get(i.path) === stamp) return;
+        if (now?.last) this.broken.set(i.path, stamp);
+      }
+      if (typeof said === 'string') { now?.unread.push(i); return; }
       const what = concerned(said, i.path, r) ?? (now?.was.has(movedBy(i.path, r.moves)) ? 'links' : null);
       if (what) out.push({ path: i.path, what });
     });
     return out.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
 
-  /** What leads out of the file at [path]; null when it cannot be read. */
-  private async saidBy(path: string, stamp: { mtime: number; size: number }): Promise<Said | null> {
+  /** What leads out of the file at [path]; 'locked' when it cannot be read, 'broken' when there is no sense in it. */
+  private async saidBy(path: string, stamp: { mtime: number; size: number }): Promise<Said | 'locked' | 'broken'> {
     const kept = this.said.get(path);
     if (kept && kept.mtime === stamp.mtime && kept.size === stamp.size) return kept.said;
     if (stamp.size === 0) return { words: [], docs: [] };
+    let what: string | Uint8Array;
+    try { what = await (isMap(path) ? this.host.readBytes(path) : this.host.read(path)); } catch { return 'locked'; }
     let said: Said;
     try {
-      const docs = new Set<string>();
-      const words = isMap(path) ? sheetWords(readMap(await this.host.readBytes(path)).sheets, docs) : linkWords(await this.host.read(path));
+      const docs = new Set<string>(), words = typeof what === 'string' ? linkWords(what) : sheetWords(readMap(what).sheets, docs);
       said = { words: [...words], docs: [...docs] };
     } catch {
-      return null;
+      return 'broken';
     }
     this.said.set(path, { mtime: stamp.mtime, size: stamp.size, said });
     return said;

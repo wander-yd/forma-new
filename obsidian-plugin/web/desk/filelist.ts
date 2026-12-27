@@ -149,6 +149,9 @@ export class FileList {
     this.naming = at(this.naming);
     this.toName = at(this.toName);
     this.sel = { picked: new Set([...this.sel.picked].map(now)), anchor: at(this.sel.anchor), cursor: at(this.sel.cursor) };
+    // (A line that is pressed just now is not drawn anew before its click, which is about the file as it is called by then.)
+    for (const r of this.rows) r.path = now(r.path);
+    for (const line of this.list.querySelectorAll<HTMLElement>('.fw-row')) line.dataset.path = now(line.dataset.path!);
     if (this.items) this.setItems(this.items.map((i) => ({ ...i, path: now(i.path) })), this.more);
   }
 
@@ -233,7 +236,7 @@ export class FileList {
     el.addEventListener('mousedown', (e) => { // (no words selected by Shift+click, no autoscroll by the middle button)
       e.preventDefault();
       this.list.focus({ preventScroll: true });
-      if (e.button === 0 && !r.system && !e.shiftKey && !e.ctrlKey && !e.metaKey) this.press(r.path, e);
+      if (e.button === 0 && !r.system && !e.shiftKey && !e.ctrlKey && !e.metaKey) this.press(r, e);
     });
     el.addEventListener('click', (e) => {
       if (this.dragged) return;
@@ -379,15 +382,15 @@ export class FileList {
     win.addEventListener('blur', up);
   };
 
-  /** The mouse went down on the line [path]: moved with it, the line (with the others selected, if it is one of them) is dragged. */
-  private press(path: string, down: MouseEvent): void {
+  /** The mouse went down on the line [on]: moved with it, the line (with the others selected, if it is one of them) is dragged. */
+  private press(on: Row, down: MouseEvent): void {
     if (!this.host.canMove || this.naming !== null) return;
     const { doc } = this, win = doc.defaultView ?? window;
-    let ghost: HTMLElement | null = null, scroll = 0, by = 0, rest = 0, on: string | null = null;
+    let ghost: HTMLElement | null = null, scroll = 0, by = 0, rest = 0, under: string | null = null;
     const move = (e: MouseEvent): void => {
       if (!ghost) {
         if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5) return;
-        if (!this.sel.picked.has(path)) this.sel = pressed(this.sel, this.rows, path, {});
+        if (!this.sel.picked.has(on.path)) this.sel = pressed(this.sel, this.rows, on.path, {});
         const paths = this.picked().filter((p) => !isSystem(p));
         ghost = this.doc.body.appendChild(doc.createElement('div'));
         ghost.className = 'fw-drag';
@@ -406,8 +409,8 @@ export class FileList {
       this.drag!.into = at !== null && this.drag!.paths.some((p) => movedPath(at, p, p) !== null) ? null : at;
       this.showDrop();
       // Resting on a folder that is closed opens it.
-      if (folder !== on) {
-        on = folder;
+      if (folder !== under) {
+        under = folder;
         win.clearTimeout(rest);
         if (folder !== null && !this.open.has(folder)) rest = win.setTimeout(() => { this.open.add(folder); this.draw(); this.host.keep(); }, 700);
       }

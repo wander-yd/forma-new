@@ -128,7 +128,7 @@ export class FileWork {
     this.host.settle();
     await this.told(async () => {
       const done = await this.mover.undo();
-      if (!done) return;
+      if (!done) { this.say('A page got another name since then, so that cannot be taken back.'); return; }
       await this.unmake(this.made.splice(0));
       this.say(doneWords(done, true) || 'Nothing was taken back.');
       this.report(leftWords(done));

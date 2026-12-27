@@ -382,7 +382,10 @@ void (async () => {
     assert.equal(answer, 'links');
     assert.deepEqual(done!.failed, ['Other.forma']);
     assert.match(d.say('Home.md'), /^\[\[Trip\]\]/);
-    assert.deepEqual((await app.move(['Done/Trip.md'], ''))!.failed, [], 'said once');
+    assert.deepEqual((await app.move(['Done/Trip.md'], ''))!.failed, ['Other.forma'], 'locked still');
+    host.readBytes = readBytes;
+    d.put('Bad.forma', 'no map');
+    assert.deepEqual([(await app.move(['Trip.md'], 'Done'))!.failed, (await app.move(['Done/Trip.md'], ''))!.failed], [['Bad.forma'], []], 'broken: said once');
   }
 
   // ---- the folder cannot be read just after the files moved: that is said, and the links follow before the next go
@@ -397,6 +400,46 @@ void (async () => {
     await app.move(['Plans/Side.md'], '');
     assert.match(d.say('Home.md'), /^\[\[Trip\]\] and \[r\]\(Trip\.md/);
     assert.deepEqual([app.behind.length, d.kept], [1, null]);
+    // One that stayed is not moved at the next start because of that.
+    const e = vault(), two = new App(e);
+    n = 0;
+    two.reading = () => { if (++n === 2) throw new Error('the drive is away'); };
+    e.stuck.add('Plans/Side.md');
+    assert.deepEqual((await two.move(['Plans/Trip.md', 'Plans/Side.md'], 'Done'))!.left.map((x) => x.path), ['Plans/Side.md']);
+    e.stuck.clear();
+    await new App(e).mover.resume();
+    assert.ok(e.map.has('Plans/Side.md') && e.map.has('Done/Trip.md') && e.kept === null);
+    assert.match(e.say('Home.md'), /^\[\[Trip\]\]/);
+    // Taken back at once: the look at the notes that was begun for the links just before does not put them there again.
+    const f = vault(), three = new App(f), looks: (() => void)[] = [];
+    n = 0;
+    three.reading = () => { if (++n === 2) throw new Error('the drive is away'); };
+    (three.mover as unknown as { host: MoverHost }).host.wait = () => new Promise((go) => { looks.push(go); });
+    const old = f.say('Home.md');
+    await three.move(['Plans/Trip.md'], 'Done');
+    await three.mover.undo();
+    assert.equal(f.say('Home.md'), old);
+    for (let i = 0; i < 6; i++) { for (const go of looks.splice(0)) go(); for (let k = 0; k < 200; k++) await null; }
+    assert.equal(f.say('Home.md'), old);
+  }
+
+  // ---- renamed in the list, and by its title back again before the links followed; and links left by choice, but not a title's
+  for (const links of ['links', 'files'] as const) {
+    const d = vault(), app = new App(d, true), rome = await app.stores.open('Plans/Rome.forma');
+    const host = (app.mover as unknown as { host: MoverHost }).host, old = nodes(d, 'Other.forma')[0].title;
+    for (let i = 0; i <= MANY; i++) d.put(`n${i}.md`, '[[Rome.forma]]'); // (so that it is asked)
+    app.answer = links;
+    let once = false;
+    host.all = async () => {
+      await app.stores.settled();
+      if (!once && d.map.has('Plans/Roma.forma')) { once = true; title(rome, links === 'links' ? 'Rome' : 'Romulus'); await app.stores.settled(); }
+      return { items: d.items(), more: false };
+    };
+    await app.rename('Plans/Rome.forma', 'Roma');
+    await app.stores.settled();
+    await app.mover.idle();
+    if (links === 'links') assert.deepEqual([d.map.has('Plans/Rome.forma'), nodes(d, 'Other.forma')[0].title, d.say('n1.md')], [true, old, '[[Rome.forma]]']);
+    else assert.deepEqual([d.map.has('Plans/Romulus.forma'), d.kept], [true, null]);
   }
 
   // ---- what Obsidian's own files say of a note without its ending, and links in a card
