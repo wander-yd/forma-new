@@ -20,6 +20,13 @@ export interface ShellFiles extends Files {
   /** Opens a file with the program the computer has for it (documents only), or shows it in the file manager; absent in a browser. */
   openOutside?(path: string): Promise<void>;
   showInFolder?(path: string): Promise<void>;
+  /**
+   * Another path for a file or folder on the disk, never over one that is there; nothing follows it (Files.rename is the
+   * one after which the links do). Absent in a browser: the window then moves and renames nothing.
+   */
+  move?(from: string, to: string): Promise<void>;
+  /** Takes an empty folder away; whether it did. */
+  removeEmpty?(path: string): Promise<boolean>;
 }
 
 /** Tells the vault of a file that was written (its bytes, and its time after that). */

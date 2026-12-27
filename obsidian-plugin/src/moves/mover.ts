@@ -52,7 +52,7 @@ export interface MoverHost {
   journal: { get(): string | null; set(text: string | null): void };
   wait(ms: number): Promise<void>;
   /** The links that follow a rename of Forma's own (renamed) are done, or could not be. */
-  followed(done: Pick<Done, 'links' | 'failed'>): void;
+  followed(done: Pick<Done, 'links' | 'failed' | 'unchanged'>): void;
 }
 
 /** What came of a go. */
@@ -64,6 +64,8 @@ export interface Done {
   links: number;
   /** Files whose links could not be changed. */
   failed: string[];
+  /** How many files have links that were left as they are, because the person, or Obsidian's setting, said so. */
+  unchanged: number;
 }
 
 interface Journal {
@@ -116,7 +118,7 @@ export class Mover {
   /** Moves [groups]; null: the person said no. What cannot be moved is told in the answer. */
   move(groups: readonly Group[]): Promise<Done | null> {
     return this.queue(async () => {
-      if (groups.length === 0) return { moved: [], left: [], links: 0, failed: [] };
+      if (groups.length === 0) return { moved: [], left: [], links: 0, failed: [], unchanged: 0 };
       const { items, more } = await this.host.all();
       if (more) throw new Error('There are too many files here to see which links lead to these');
       const { format, updates } = await this.host.rules();
@@ -230,16 +232,17 @@ export class Mover {
   }
 
   /** The links follow [moves], which are done; then the go is over. */
-  private async follow(j: Journal, moves: readonly Move[]): Promise<{ links: number; failed: string[] }> {
+  private async follow(j: Journal, moves: readonly Move[]): Promise<Omit<Done, 'moved' | 'left'>> {
     const { host } = this;
     const failed: string[] = [], notes: { path: string; change: (text: string) => string }[] = [];
     const changed = new Map<string, Changed>();
-    let links = 0;
+    let links = 0, unchanged = 0;
     if (moves.length > 0) {
       const now = (await host.all()).items, back = reversed(moves);
       const items = now.map((i) => ({ ...i, path: movedBy(i.path, back) }));
       const r = this.relink(items, moves, j.format), was = new Map(j.back ?? []);
       const touched = await this.touched(items, r, was, moves);
+      if (!j.links) unchanged = touched.filter((t) => t.what === 'links').length;
       await this.each(touched.filter((t) => j.links || t.what === 'docs' || isMap(t.path)), async ({ path: old, what }) => {
         const path = movedBy(old, moves), mine: Changed = [];
         const rules = j.links ? r : { ...r, before: new Paths([]) }; // (without the links: only where the shown notes are)
@@ -255,7 +258,7 @@ export class Mover {
     host.journal.set(null);
     this.last = moves.length > 0 ? { moves: [...moves], changed } : null;
     if (notes.length > 0) void this.lookAgain(notes);
-    return { links, failed };
+    return { links, failed, unchanged };
   }
 
   /**

@@ -3,6 +3,8 @@
 // takes its place. A file that is in a tab already is shown there (two tabs of one file would be two places to type in).
 // What is kept of them is kept on this device, per folder. No page here: web/desk/tabbar.ts draws them.
 
+import { movedPath } from '../../src/store/saves';
+
 /** What a tab shows and remembers. */
 export interface Tab {
   /** Its own, for this visit only. */
@@ -88,6 +90,18 @@ export class Tabs {
   nth(n: number): void {
     const tab = n >= 9 ? this.list[this.list.length - 1] : this.list[n - 1];
     if (tab) this.frontId = tab.id;
+  }
+
+  /** The file or folder [from] is [to] now: its tabs go on with it. Whether any did. */
+  moved(from: string, to: string): boolean {
+    let any = false;
+    for (const tab of [...this.list]) {
+      const now = tab.path === null ? null : movedPath(tab.path, from, to);
+      if (now === null || now === tab.path) continue;
+      tab.path = now;
+      any = true;
+    }
+    return any;
   }
 
   kept(): KeptTabs {

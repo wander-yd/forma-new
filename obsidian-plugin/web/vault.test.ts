@@ -138,5 +138,18 @@ const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
   app.open({ path: 'Home.forma' }, true);
   assert.deepEqual([outside, tabs], [['notes/Other.md'], ['Home.forma true']]);
 
+  // renamed by the app itself: known at its new place at once, with its picture's address; nothing "went"
+  events.length = paths.length = 0;
+  const address = vault.url('notes/pic.png');
+  vault.moved('notes', 'far/notes');
+  assert.equal(vault.get('far/notes/pic.png')?.path, 'far/notes/pic.png');
+  assert.equal(vault.url('far/notes/pic.png'), address);
+  assert.equal(vault.list().some((f) => f.path.startsWith('notes/')), false);
+  assert.equal(links.resolve('Trip', 'x'), 'far/notes/Trip.forma', 'links find it there');
+  assert.ok(events.length > 0 && events.every((e: string) => e.startsWith('rename:')), events.join());
+  assert.deepEqual(paths, [], 'the stores are not told of a file that went');
+  vault.dropped('far/notes/Trip.forma');
+  assert.deepEqual(paths, ['delete:far/notes/Trip.forma']);
+
   console.log('web vault ok');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -2,6 +2,8 @@
 // list of every file on the left (filelist.ts), a tab for each open file (tabbar.ts), Quick switch, the outline, the
 // commands and the keys Obsidian has for these. Each tab has a map screen of its own, hidden when another is in front, as
 // Obsidian's tabs have. What this device keeps of the window is kept per folder. The plugin uses none of this.
+// Files are renamed and moved in the list (A3b, filework.ts); one that another program moved is followed too
+// (src/store/outsidemoves.ts), so that a tab never writes a file at its old place.
 
 import { formaCommands, type CommandHost, type MapTarget } from '../../src/commands';
 import { keyText } from '../../src/formakeys';
@@ -16,13 +18,25 @@ import { openPicker } from '../../src/ui/picker';
 import { openQuickSwitch } from '../../src/ui/quickswitch';
 import { restAWhile, sharedVaultIndex } from '../../src/vault/linkfiles';
 import { showMenu } from '../menu';
-import type { Place } from '../places';
-import { type Pane, WEB_VERSION, WebApp, type WebAppOptions } from '../shell';
+import { SheetMemory } from '../../src/attach/sheetmemory';
+import { PdfPageMemory } from '../../src/attach/pdfmemory';
+import type { VaultEvent } from '../../src/core/platform';
+import { readMap } from '../../src/forma';
+import { type Move, movedBy } from '../../src/moves/plan';
+import type { MapStores } from '../../src/store/registry';
+import { LookMemory } from '../../src/space/lookmemory';
+import { OutsideMoves } from '../../src/store/outsidemoves';
+import { movedPath } from '../../src/store/saves';
+import type { FormaIndex } from '../../src/note/linkindex';
+import type { Place, ShellFiles } from '../places';
+import { keptFor, type Pane, WEB_VERSION, WebApp, type WebAppOptions } from '../shell';
+import type { WebVault } from '../vault';
 import { FileList, type KeptList } from './filelist';
+import { canMove as movable, FileWork } from './filework';
 import { DESK_KEYS, type DeskDo, deskKey, type DeskKey } from './keys';
 import { TabBar } from './tabbar';
 import { type KeptTabs, restoreTabs, type Tab, Tabs } from './tabs';
-import { dirOf, isSystem, type Item, nameOf, opensHere } from './tree';
+import { dirOf, extOf, isSystem, type Item, nameOf, opensHere } from './tree';
 
 /** What this device keeps of the window, for one folder. */
 interface Kept { tabs?: KeptTabs; files?: KeptList; list?: boolean; outline?: boolean }
@@ -30,10 +44,10 @@ interface Kept { tabs?: KeptTabs; files?: KeptList; list?: boolean; outline?: bo
 /** A burst of changes reads the folder once (ms). */
 const SCAN_AFTER = 300;
 
-/** Commands of the plugin that need Obsidian, or a part the app does not have yet (tasks, Daywheel, capture: A4; renaming: A3). */
+/** Commands of the plugin that need Obsidian, or a part the app does not have yet (tasks, Daywheel, capture: A4). */
 const NOT_HERE = new Set([
   'convert-to-forma', 'new-sprint', 'show-sprint', 'save-clipboard-formats', 'debug-note-sizes', 'debug-speed', 'rebuild-search-copies',
-  'put-back-attachments', 'quick-capture', 'open-day-planner', 'open-tasks', 'try-drawing', 'name-file-after-root', 'open-outline',
+  'put-back-attachments', 'quick-capture', 'open-day-planner', 'open-tasks', 'try-drawing', 'open-outline',
 ]);
 
 interface Command { name: string; key: string; run(): void }
@@ -58,6 +72,12 @@ export class DeskApp extends WebApp {
   private scanAgain = false;
   private scanTimer = 0;
   private stopTree: (() => void) | null = null;
+  /** Renames and moves; null: no folder, or one whose files cannot be moved from here. */
+  private work: FileWork | null = null;
+  /** Files that another program moved; null: no folder. */
+  private outsideMoves: OutsideMoves | null = null;
+  /** How many moves were made here: what was read of the folder before one is not what it has after it. */
+  private moves = 0;
 
   constructor(root: HTMLElement, options: WebAppOptions = {}) {
     super(root, { ...options, phone: false });
@@ -70,6 +90,7 @@ export class DeskApp extends WebApp {
       toggleList: () => this.toggleList(),
       toggleOutline: () => this.toggleOutline(),
     });
+    const canMove = (): boolean => this.work !== null;
     this.fileList = new FileList(this.aside, this.list, {
       open: (path, how) => void this.openFile(path, undefined, how),
       menu: (on, picked, at) => this.fileMenu(on, picked, at),
@@ -80,6 +101,11 @@ export class DeskApp extends WebApp {
       timings: () => this.showTimings(),
       keep: () => this.keep(),
       rescan: () => void this.scan(),
+      get canMove() { return canMove(); },
+      rename: (path, typed) => this.work?.rename(path, typed) ?? Promise.resolve(null),
+      move: (paths, into) => void this.work?.move(paths, into),
+      undo: () => void this.work?.undo(),
+      say: (message) => this.notice(message),
     }, { text: `Trial ${WEB_VERSION}`, about: options.about ?? '' });
     this.outlineBox = this.stage.appendChild(this.doc.createElement('div'));
     this.outlineBox.className = 'fw-outline fw-chrome';
@@ -119,6 +145,101 @@ export class DeskApp extends WebApp {
     this.syncOutline();
   }
 
+  protected override taken(place: Place, files: ShellFiles, vault: WebVault): void {
+    const { id } = place, index = (): FormaIndex => sharedVaultIndex(vault, files, vault, restAWhile);
+    const here = (): boolean => this.files === files;
+    const wait = (ms: number): Promise<void> => new Promise((ok) => { window.setTimeout(ok, ms); });
+    this.outsideMoves = new OutsideMoves({
+      knownId: (path) => this.stores?.rootIdOf(path) ?? index().rootNow(path),
+      readId: async (path) => readMap(await files.readBytes(path)).sheets[0]?.rootTopic?.id ?? null, // (the index may have read it half written)
+      withId: (root) => index().knownFiles().filter((f) => f.peek?.id === root).map((f) => f.path),
+      exists: (path) => this.byPath.has(path),
+      moved: (from, to) => {
+        if (!here()) return;
+        this.stores?.movedOutside(from, to);
+        this.followed(from, to);
+        const tab = this.tabs.of(to);
+        if (tab && this.gone.delete(tab.id) && tab === this.tabs.front) void this.openFile(to);
+      },
+      back: (path) => { if (here()) this.stores?.notMoved(path); },
+      gone: (path) => { if (here()) { this.stores?.notMoved(path); this.forget(path); } },
+      wait,
+      now: () => Date.now(),
+    });
+    if (!movable(files)) { this.work = null; return; }
+    let kept: MapStores | null = null; // (the maps of this folder, also when another one is open by now; made just after this)
+    const stores = (): MapStores => (here() ? kept = this.stores! : kept!);
+    this.work = new FileWork({
+      doc: this.doc,
+      files,
+      kept: keptFor(() => id),
+      stores,
+      pages: () => index().pageFiles(),
+      settle: () => { if (here()) this.settleScreens(); },
+      moved: (m) => this.movedHere(m, stores(), vault, here()),
+      rescan: () => { if (here()) void this.scan(); },
+      say: (message, ms, act) => { if (here()) this.notice(message, ms, act); },
+    });
+    const { mover } = this.work;
+    files.rename = (from, to) => mover.renamed(from, to); // (a page's file is called as its title says)
+  }
+
+  /** The app itself moved [m]. */
+  private movedHere(m: Move, stores: MapStores, vault: WebVault, here: boolean): void {
+    stores.rename(m.from, m.to);
+    if (here) {
+      this.moves++;
+      this.outsideMoves?.renamed(m.from, m.to);
+      const there = [...this.byPath.values()].map((i) => ({ ...i, path: movedPath(i.path, m.from, m.to) ?? i.path }));
+      this.byPath = new Map(there.map((i) => [i.path, i]));
+      this.fileList.moved(m.from, m.to);
+      this.followed(m.from, m.to);
+      this.scanSoon();
+    }
+    vault.moved(m.from, m.to); // (last: the screens are told by it)
+  }
+
+  /** The file or folder [from] is [to] now: its tabs, and what this device keeps for it, go along. */
+  private followed(from: string, to: string): void {
+    // (A tab that waits for a file that went from the very place this one has now.)
+    for (const tab of [...this.tabs.all]) {
+      const now = tab.path === null ? null : movedPath(tab.path, from, to), other = now === null || now === tab.path ? null : this.tabs.of(now);
+      if (other) this.closeTab(other.id);
+    }
+    if (this.tabs.moved(from, to)) {
+      for (const pane of this.panes.values()) {
+        const now = pane.shown ? movedPath(pane.shown.path, from, to) : null;
+        if (now === null) continue;
+        pane.shown = { path: now, name: nameOf(now), extension: extOf(nameOf(now)) };
+        this.asked.set(pane, now);
+      }
+      const front = this.pane.shown;
+      if (front) { this.listing = dirOf(front.path); void this.memory.set('last:' + this.folderId, front.path); }
+    }
+    for (const kept of [new LookMemory(this.kept), new RecentPlaces(this.kept), new PdfPageMemory(this.kept), new SheetMemory(this.kept)]) kept.renamed(from, to);
+    this.redraw();
+    this.keep();
+  }
+
+  /** The file [path] is gone for good. */
+  private forget(path: string): void {
+    for (const kept of [new LookMemory(this.kept), new RecentPlaces(this.kept), new PdfPageMemory(this.kept), new SheetMemory(this.kept)]) kept.deleted(path);
+  }
+
+  protected override outside(event: VaultEvent, path: string): void {
+    if (event !== 'delete') { this.outsideMoves?.modified(path); super.outside(event, path); return; }
+    this.byPath.delete(path); // (the list may be read only after this)
+    const maybe = this.outsideMoves?.deleted(path) ?? false;
+    this.stores?.deleted(path, maybe);
+    if (!maybe) this.forget(path);
+  }
+
+  /** What was being typed, and moves with their links, are done. */
+  override async settled(): Promise<void> {
+    await super.settled();
+    await this.work?.mover.idle();
+  }
+
   /** Every tab goes, for another folder: one empty tab is left. */
   private dropTabs(): void {
     for (const pane of this.panes.values()) {
@@ -138,7 +259,8 @@ export class DeskApp extends WebApp {
   /** The tabs of last time (the first time: the file the trial app had open). */
   protected override async reopen(): Promise<void> {
     await this.scan();
-    const kept = this.keptWindow().tabs;
+    // (What was cut off when the app was open last is done first: the tabs are kept with the names from before.)
+    const kept = await this.resumed(this.keptWindow().tabs);
     const tabs = await restoreTabs(kept, (path) => this.byPath.has(path), (path) => this.files!.exists(path));
     this.panes.clear();
     this.tabs = tabs;
@@ -147,6 +269,14 @@ export class DeskApp extends WebApp {
     const path = tabs.front.path ?? (last !== undefined && this.byPath.has(last) ? last : null);
     if (path !== null) await this.openFile(path);
     else this.redraw();
+  }
+
+  /** Does the rest of a move that was cut off; [kept] with the files where they are now. */
+  private async resumed(kept: KeptTabs | undefined): Promise<KeptTabs | undefined> {
+    if (!this.work) return kept;
+    const moved = await this.work.resume();
+    if (!kept || !Array.isArray(kept.tabs)) return kept;
+    return { ...kept, tabs: kept.tabs.map((t) => (typeof t?.path === 'string' ? { ...t, path: movedBy(t.path, moved) } : t)) };
   }
 
   private keptWindow(): Kept {
@@ -178,12 +308,20 @@ export class DeskApp extends WebApp {
         this.scanAgain = false;
         const files = this.files, vault = this.vault;
         if (!files || !vault) return;
+        const { moves } = this;
         const { items, more } = await files.walk(this.fileList.system);
         if (files !== this.files) continue; // (another folder was picked meanwhile)
+        if (moves !== this.moves) { this.scanAgain = true; continue; } // (what was read is from before a move)
+        const before = this.byPath;
         this.byPath = new Map(items.map((i) => [i.path, i]));
         // Every space and note can be linked to and found by Quick switch, not only those of the folders looked at.
         vault.known(items.filter((i) => !i.dir && !isSystem(i.path)));
         this.fileList.setItems(items, more);
+        if (before.size > 0 && !more) {
+          for (const i of before.values()) if (!i.dir && !this.byPath.has(i.path) && !isSystem(i.path)) vault.dropped(i.path);
+          for (const i of items) if (!i.dir && !before.has(i.path)) this.outsideMoves?.created(i.path);
+          await this.outsideMoves?.idle(); // (one that another program only moved: its tab goes on at once)
+        }
         await this.checkTabs();
       } while (this.scanAgain);
     };
@@ -212,6 +350,7 @@ export class DeskApp extends WebApp {
       if (!there) {
         if (!pane || this.gone.has(tab.id)) continue;
         this.gone.add(tab.id);
+        this.vault?.dropped(path);
         this.stores?.deleted(path);
         this.closeScreen(pane);
         pane.el.classList.remove('fw-has-map');
@@ -370,7 +509,9 @@ export class DeskApp extends WebApp {
       this.redraw();
       this.keep();
     };
+    const { files } = this;
     return {
+      ...(files?.rename ? { fileOps: { rename: files.rename, folders: () => [...this.byPath.values()].filter((i) => i.dir).map((i) => i.path) } } : {}),
       visited: (id, title) => { if (pane.shown) new RecentPlaces(this.kept).visit({ path: pane.shown.path, id, title }); },
       tab: {
         name: () => this.tabOfPane(pane)?.name ?? '',
@@ -430,7 +571,26 @@ export class DeskApp extends WebApp {
     return [
       { title: `${NEW_SPACE_LABEL}${here}`, icon: 'plus', onClick: () => void this.newSpace(false, folder) },
       { title: `${NEW_MIND_MAP_LABEL}${here}`, icon: 'git-fork', onClick: () => void this.newSpace(true, folder) },
+      ...(this.work ? [{ title: `New folder${here}`, icon: 'folder-plus', onClick: () => void this.newFolder(folder ?? '') }] : []),
     ];
+  }
+
+  /** A folder is made, and its name is typed in the list. */
+  private async newFolder(into: string): Promise<void> {
+    const { files } = this;
+    if (!files) return;
+    let path = into === '' ? 'New folder' : `${into}/New folder`;
+    const first = path;
+    try {
+      for (let i = 1; await files.exists(path); i++) path = `${first} ${i}`;
+      await files.mkdir(path);
+    } catch (e) {
+      this.notice(`Could not make the folder: ${(e as Error).message}`);
+      return;
+    }
+    if (!this.listOpen) this.toggleList();
+    this.fileList.rename(path);
+    await this.scan();
   }
 
   private fileMenu(on: { path: string; dir: boolean }, picked: string[], at: MouseEvent): void {
@@ -449,6 +609,12 @@ export class DeskApp extends WebApp {
       items.push({ title: 'Open in new tab', icon: 'plus', onClick: () => void this.openFile(on.path, undefined, 'new') });
     } else if (!isSystem(on.path)) {
       items.push({ title: 'Open with default app', icon: 'external-link', onClick: () => void this.openOutside(on.path) });
+    }
+    const goes = this.work ? picked.filter((p) => !isSystem(p)) : [];
+    if (goes.length > 0) {
+      if (items.length > 0) items.push({ separator: true });
+      if (picked.length === 1) items.push({ title: 'Rename', icon: 'pencil', hint: 'F2', onClick: () => this.fileList.rename(on.path) });
+      items.push({ title: goes.length === 1 ? 'Move to…' : `Move ${goes.length} to…`, icon: 'folder-input', onClick: () => this.work?.moveTo(goes, [...this.byPath.values()]) });
     }
     if (picked.length === 1 && files.showInFolder) {
       items.push({ title: 'Show in folder', icon: 'folder-open', onClick: () => void files.showInFolder!(on.path).catch((e: Error) => this.notice(e.message)) });

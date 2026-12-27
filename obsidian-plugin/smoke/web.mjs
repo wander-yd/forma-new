@@ -80,6 +80,7 @@ let stepNo = 0;
 /** Prints where the run is (so a crash in CI shows after which step). */
 const step = (what) => console.log(`  step ${++stepNo}: ${what}`);
 const part = async (name, run) => {
+  if (process.env.PART && !name.toLowerCase().includes(process.env.PART.toLowerCase())) return;
   const t0 = Date.now();
   try { await run(); } catch (e) { fails.push(`${name} stopped: ${e.message.split('\n')[0]}`); }
   console.log(`  part ${name}: ${((Date.now() - t0) / 1000).toFixed(1)} s`);
@@ -287,6 +288,163 @@ await part('web on a computer: keys, search, menu, PDF', async () => {
 
 // ================================================================ the page goes while a file write is running
 // The window of Forma's own app (web/desk/, docs/design/standalone-app.md A2): the file list, tabs, Quick switch, the commands.
+// Files renamed and moved in the window's list (docs/design/standalone-app.md §13 and §16, A3b), with the real mouse and keys.
+await part('web app window: files moved', async () => {
+  const page = await open(false);
+  await page.evaluate(async () => {
+    await web.put('Home.forma', web.sampleWithNote('See [[notes/Trip.forma#^x|the trip]] and [[Diary]]'));
+    await web.put('notes/Trip.forma', web.sample(['T1']));
+    await web.put('notes/List.md', 'To [[notes/Trip.forma]].');
+    await web.put('Diary.md', 'dear');
+    await web.put('Plans/.keep', '');
+  });
+  await page.evaluate((s) => web.startDesk(s, true), standIn);
+  await page.click('.fw-open-btn');
+  const row = (name) => page.locator('.fw-list .fw-row', { hasText: name }).first();
+  const text = (path) => page.evaluate(async (p) => { const b = await web.get(p); return b && new TextDecoder().decode(new Uint8Array(b)); }, path);
+  const toast = (words) => until(page, (w) => { const t = document.querySelector('.fw-toast.is-shown'); return t && t.textContent.includes(w); }, words, `app: it says "${words}"`);
+  await until(page, () => document.querySelectorAll('.fw-row').length >= 4, null, 'app: the list is there');
+  await row('notes').click();
+  await row('Trip').click();
+  await until(page, () => web.drawn().includes('T1'), null, 'app: a space is open');
+
+  // Dragged to a folder while a title is being typed: that is saved, the tab goes on, and nothing is written at the old place.
+  const p = await page.evaluate(() => web.point('T1'));
+  await page.mouse.click(p.x, p.y);
+  await wait(450);
+  await page.keyboard.press('Tab');
+  await editorOpen(page);
+  await page.keyboard.type('Typed');
+  const from = await row('Trip').boundingBox(), to = await row('Plans').boundingBox();
+  await page.mouse.move(from.x + 60, from.y + 14);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 60, to.y + 12, { steps: 5 });
+  ok(await page.locator('.fw-row.is-drop', { hasText: 'Plans' }).count() === 1 && await page.locator('.fw-drag').count() === 1, 'app: a dragged line shows where it would go');
+  await page.mouse.up();
+  await toast('Moved Trip.forma to Plans');
+  ok(await page.evaluate(async () => (await web.exists('Plans/Trip.forma')) && !(await web.exists('notes/Trip.forma'))), 'app: the file is in the other folder');
+  await until(page, async () => { const b = await web.get('Plans/Trip.forma'); return b && web.tree(b).includes('Typed'); }, null, 'app: with what was being typed');
+  await until(page, async () => (await web.app.settled(), web.notes(await web.get('Home.forma'))[0].includes('[[Trip.forma#^x|the trip]] and [[Diary]]')), null, 'app: the link in another space leads to it');
+  same(await text('notes/List.md'), 'To [[Trip.forma]].', 'app: and the one in a note');
+  ok((await page.locator('.fw-tab.is-front').textContent()).includes('Trip') && await page.evaluate(() => web.drawn().includes('Typed')), 'app: its tab stays open');
+
+  // Taken back from the list, after more was typed in the note.
+  await page.evaluate(() => web.put('notes/List.md', 'More. To [[Trip.forma]].'));
+  await page.locator('.fw-toast button').click();
+  await toast('is back');
+  same(await text('notes/List.md'), 'More. To [[notes/Trip.forma]].', 'app: Undo takes back the links only');
+  ok(await page.evaluate(async () => (await web.exists('notes/Trip.forma')) && !(await web.exists('Plans/Trip.forma'))), 'app: and the file is where it was');
+
+  // F2: the name in its line.
+  await until(page, () => [...document.querySelectorAll('.fw-row.fw-file')].some((r) => r.dataset.path === 'notes/Trip.forma'), null, 'app: the list shows it there');
+  await row('Trip').click();
+  await page.keyboard.press('Escape');
+  await row('Trip').click({ button: 'right' });
+  await page.click('.fw-menu-item:has-text("Rename")');
+  await until(page, () => document.activeElement?.classList.contains('fw-name'), null, 'app: Rename types in the line');
+  same(await page.inputValue('.fw-name'), 'Trip', 'app: the name without its extension');
+  await page.keyboard.type('a:b');
+  await page.keyboard.press('Enter');
+  await toast('A name cannot have : in it');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Journey');
+  await page.keyboard.press('Enter');
+  await toast('Renamed to Journey.forma');
+  await until(page, () => document.querySelector('.fw-tab.is-front').textContent.includes('Journey'), null, 'app: the tab has the new name');
+  same(await text('notes/List.md'), 'More. To [[Journey.forma]].', 'app: the link too');
+
+  // Two at once with the keys, then Ctrl+Z with the list in front.
+  await row('List').click({ modifiers: ['Control'] });
+  await row('Journey').click({ modifiers: ['Control'] });
+  if (await page.locator('.fw-row.is-picked').count() !== 2) { await row('Journey').click({ modifiers: ['Control'] }); }
+  same(await page.locator('.fw-row.is-picked').count(), 2, 'app: two are selected');
+  await page.keyboard.press('Control+x');
+  ok(await page.locator('.fw-row.is-cut').count() === 2, 'app: Ctrl+X marks them');
+  await row('Plans').click();
+  await page.keyboard.press('Control+v');
+  await toast('Moved 2 files to Plans');
+  same((await page.evaluate(() => web.names('Plans'))).filter((n) => !n.startsWith('.')), ['Journey.forma', 'List.md'], 'app: Ctrl+V moves them');
+  await page.keyboard.press('Control+z');
+  await toast('2 files are back');
+  same(await page.evaluate(() => web.names('notes')), ['Journey.forma', 'List.md'], 'app: Ctrl+Z in the list takes it back');
+
+  // Obsidian's bookmarks name files by where they are: said first.
+  await page.evaluate(() => web.put('.obsidian/bookmarks.json', '{"items":[{"path":"Diary.md"}]}'));
+  await row('Diary').click({ button: 'right' });
+  await page.click('.fw-menu-item:has-text("Move to")');
+  await page.keyboard.type('Plans');
+  await page.keyboard.press('Enter');
+  await until(page, () => /bookmarks/.test(document.querySelector('.fw-ask')?.textContent), null, 'app: what will not follow is said before the move');
+  await page.click('.fw-ask button:has-text("Cancel")');
+  await wait(100);
+  ok(await page.evaluate(() => web.exists('Diary.md')), 'app: Cancel moves nothing');
+
+  // A page's file is called as its title says, and its tab goes along.
+  await page.keyboard.press('Control+n');
+  await until(page, () => document.querySelector('.fw-tab.is-front').title === 'notes/Untitled.forma', null, 'app: a new page');
+  await page.mouse.dblclick(420, 165);
+  await editorOpen(page);
+  await page.keyboard.type('Holiday');
+  await page.keyboard.press('Enter');
+  await until(page, () => document.querySelector('.fw-tab.is-front').title === 'notes/Holiday.forma', null, 'app: the file follows the title');
+  await page.close();
+});
+
+await part('web app window: folders, and a move cut off', async () => {
+  const page = await open(false);
+  await page.evaluate(async () => {
+    await web.put('a/One.forma', web.sample(['O1']));
+    await web.put('a/Two.md', 'x');
+    await web.put('Note.md', '[[a/One.forma]] [[a/Two]]');
+    await web.put('.obsidian/app.json', '{"newLinkFormat":"absolute","alwaysUpdateLinks":true}');
+  });
+  await page.evaluate((s) => web.startDesk(s, true), standIn);
+  await page.click('.fw-open-btn');
+  const row = (name) => page.locator('.fw-list .fw-row', { hasText: name }).first();
+  const text = (path) => page.evaluate(async (p) => { const b = await web.get(p); return b && new TextDecoder().decode(new Uint8Array(b)); }, path);
+  await until(page, () => document.querySelectorAll('.fw-row').length >= 2, null, 'app: the list is there');
+  await page.click('.fw-new');
+  await page.click('.fw-menu-item:has-text("New folder")');
+  await until(page, () => document.activeElement?.classList.contains('fw-name'), null, 'app: a new folder asks for its name');
+  await page.keyboard.type('b');
+  await page.keyboard.press('Enter');
+  await until(page, async () => (await web.names()).includes('b'), null, 'app: and has it');
+  await row('a').click();
+  await row('One').click();
+  await until(page, () => web.drawn().includes('O1'), null, 'app: the space is open');
+  // To a folder that is made on the way.
+  await row('Two').click({ button: 'right' });
+  await page.click('.fw-menu-item:has-text("Move to")');
+  await page.keyboard.type('b/new');
+  await page.keyboard.press('Enter');
+  await until(page, () => web.exists('b/new/Two.md'), null, 'app: Move to… makes the folder');
+  await until(page, async () => new TextDecoder().decode(new Uint8Array(await web.get('Note.md'))).includes('[[b/new/Two]]'), null, 'app: the link follows');
+  await page.locator('.fw-toast button').click();
+  await until(page, async () => (await web.exists('a/Two.md')) && !(await web.names('b')).includes('new'), null, 'app: Undo takes the folder away again');
+
+  // The app is ended in the middle: the next start does the rest, and the tab is on the file's new place.
+  await row('One').click({ modifiers: ['Control'] });
+  await row('Two').click({ modifiers: ['Shift'] });
+  await page.evaluate(() => web.cutMoves(1));
+  await page.keyboard.press('Control+x');
+  await page.locator('.fw-list .fw-row.fw-folder', { hasText: /^b$/ }).click();
+  await page.keyboard.press('Control+v');
+  await until(page, async () => (await web.exists('b/One.forma')) !== (await web.exists('a/One.forma')) && (await web.names('b')).length > 0, null, 'app: one file of two has moved');
+  await wait(200);
+  await page.reload();
+  await page.waitForFunction(() => 'web' in window);
+  await page.evaluate((s) => web.startDesk(s, true), standIn);
+  await until(page, async () => (await web.names('b')).join() === 'One.forma,Two.md', null, 'app: started again, it moves the other one');
+  await until(page, async () => new TextDecoder().decode(new Uint8Array(await web.get('Note.md'))) === '[[b/One.forma]] [[b/Two]]', null, 'app: and changes the links');
+  await until(page, () => web.drawn().includes('O1') && document.querySelector('.fw-tab.is-front').title === 'b/One.forma', null, 'app: the tab is open at the new place');
+
+  // Another program moves the file: the tab goes on there, and what is typed is saved there only.
+  await page.evaluate(async () => { const b = await web.get('b/One.forma'); await web.remove('b/One.forma'); await web.put('Moved.forma', b); window.dispatchEvent(new Event("focus")); });
+  await until(page, () => document.querySelector('.fw-tab.is-front').title === 'Moved.forma' && web.drawn().includes('O1'), null, 'app: a file moved by another program is followed');
+  same(await text('b/One.forma'), null, 'app: nothing is written where it was');
+  await page.close();
+});
+
 await part('web app window: list and tabs', async () => {
   const page = await open(false);
   await page.evaluate(async () => { await web.put('Home.forma', web.sample(['A', 'B'])); await web.put('notes/Trip.forma', web.sample(['T1'])); await web.put('photo.png', [1]); await web.put('.obsidian/app.json', '{}'); });

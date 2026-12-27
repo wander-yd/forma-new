@@ -11,6 +11,7 @@ import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from '../src/labels';
 import { MapScreen } from '../src/mapscreen';
 import { PdfPages } from '../src/attach/pdfpages';
 import { webPdf } from './pdfjs';
+import type { VaultEvent } from '../src/core/platform';
 import type { ScreenShell, ShownFile } from '../src/screen/shell';
 import { MapStores } from '../src/store/registry';
 import { provideDiagrams } from '../src/note/diagram';
@@ -67,6 +68,12 @@ export interface Pane {
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
 const dirOf = (path: string): string => (path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '');
+
+/** What this device keeps for the folder [id]. */
+export const keptFor = (id: () => string): KeyValue => ({
+  get: (k) => window.localStorage.getItem(`forma-web:${id()}:${k}`),
+  set: (k, v) => { window.localStorage.setItem(`forma-web:${id()}:${k}`, v); },
+});
 
 export interface WebAppOptions {
   /** How the folder is had. The browser's own way when left out. */
@@ -219,14 +226,21 @@ export class WebApp {
     pane.el.appendChild(p);
   }
 
-  /** A short message at the bottom (the screen's notices). */
-  notice(message: string, ms = 4000): void {
+  /** A short message at the bottom (the screen's notices); [act]: a button in it. */
+  notice(message: string, ms = 4000, act?: { label: string; run: () => void }): void {
     this.toast ??= (() => { const t = this.doc.createElement('div'); t.className = 'fw-toast'; t.setAttribute('role', 'status'); this.root.appendChild(t); return t; })();
     this.toast.textContent = message;
     this.toast.classList.add('is-shown');
+    this.toast.classList.toggle('has-act', act !== undefined);
     const win = this.doc.defaultView ?? window;
+    if (act) {
+      const b = this.toast.appendChild(this.doc.createElement('button'));
+      b.type = 'button';
+      b.textContent = act.label;
+      b.addEventListener('click', () => { this.toast?.classList.remove('is-shown', 'has-act'); act.run(); });
+    }
     win.clearTimeout(this.toastTimer);
-    this.toastTimer = win.setTimeout(() => this.toast?.classList.remove('is-shown'), ms);
+    this.toastTimer = win.setTimeout(() => this.toast?.classList.remove('is-shown', 'has-act'), ms);
   }
 
   // ------------------------------------------------------------ starting, and the folder
@@ -294,6 +308,7 @@ export class WebApp {
     vault = new WebVault(files);
     this.files = files;
     this.vault = vault;
+    this.taken(place, files, vault);
     this.pdfPages?.close();
     this.pdfPages = new PdfPages({ source: this.pdfSource, read: (path) => files.readBytes(path), phone: this.phone });
     this.sizes = new DeviceSizes(new DeviceSizeStore(`web-${id}`), pageClock);
@@ -301,15 +316,12 @@ export class WebApp {
       versions: new DeviceVersions(`web-${id}`),
       drafts: new DeviceDrafts(id), // an edit whose write the page did not live to finish is kept here
       rootTitle,
-      follow: () => false, // the file name does not follow the central Node here (the plugin does that)
+      follow: () => files.rename !== undefined, // the file name follows the central Node where the links to it can follow too (web/desk/)
       frame: new DrawnFrame(), // a save is compressed and written after the edit was drawn (Q2)
       wait: (ms) => new Promise((done) => { window.setTimeout(done, ms); }),
     });
     // What the vault sees change is told to the stores, as the plugin does with Obsidian's events (src/main.ts).
-    this.stopChanges = vault.onChange((event, path) => {
-      if (event === 'delete') { this.stores?.deleted(path); new LookMemory(this.kept).deleted(path); }
-      else this.stores?.changedOutside(path);
-    });
+    this.stopChanges = vault.onChange((event, path) => this.outside(event, path));
     this.pane.shown = null;
     this.title.textContent = place.name;
     this.listing = '';
@@ -317,6 +329,15 @@ export class WebApp {
     this.setList(true);
     this.showEmpty('Pick a space in the list, or make a new one.');
     this.startPolling();
+  }
+
+  /** The files of [place] are there, and nothing reads them yet. */
+  protected taken(_place: Place, _files: ShellFiles, _vault: WebVault): void {}
+
+  /** The file at [path] was changed, made or deleted elsewhere (or written here). */
+  protected outside(event: VaultEvent, path: string): void {
+    if (event === 'delete') { this.stores?.deleted(path); new LookMemory(this.kept).deleted(path); }
+    else this.stores?.changedOutside(path);
   }
 
   // ------------------------------------------------------------ the file list
@@ -489,10 +510,7 @@ export class WebApp {
   }
 
   /** What this device keeps for the open folder (where each file was seen, its Display options). */
-  protected readonly kept: KeyValue = {
-    get: (k) => window.localStorage.getItem(`forma-web:${this.folderId}:${k}`),
-    set: (k, v) => { window.localStorage.setItem(`forma-web:${this.folderId}:${k}`, v); },
-  };
+  protected readonly kept: KeyValue = keptFor(() => this.folderId);
 
   private makeScreen(pane: Pane): void {
     const vault = this.vault!, files = this.files!, stores = this.stores!;

@@ -32,6 +32,10 @@ export class AppFiles implements ShellFiles {
   async modified(path: string): Promise<number | null> { return (await this.stat(path))?.mtime ?? null; }
   mkdir(path: string): Promise<void> { return this.ask('mkdir', { path }); }
   trash(path: string): Promise<void> { return this.ask('trash', { path }); }
+  move(from: string, to: string): Promise<void> { return this.ask('rename', { from, to }); }
+  removeEmpty(path: string): Promise<boolean> { return this.ask('rmdir', { path }); }
+  /** Given by the window (web/desk/filework.ts): the links follow. */
+  rename?: ShellFiles['rename'];
 
   async readBytes(path: string): Promise<Uint8Array> {
     return new Uint8Array(await this.ask<ArrayBuffer | number[]>('read', { path }));

@@ -10,6 +10,7 @@ import { MAP_EXTENSIONS } from '../src/forma';
 import { uniqueName } from '../src/attach/names';
 import type { Links, Vault, VaultEvent, VaultFile } from '../src/core/platform';
 import { Paths } from '../src/moves/links';
+import { movedPath } from '../src/store/saves';
 import type { ShellFiles } from './places';
 
 /** Files bigger than this are not loaded as a picture or video address (the page would hold the whole file). */
@@ -59,7 +60,7 @@ export class WebVault implements Vault {
   private readonly probing = new Set<string>();
   /** Files the screen asked for that were not there: when one comes, it is told. */
   private readonly missed = new Set<string>();
-  private readonly listeners = new Set<(event: VaultEvent, file?: { name: string }) => void>();
+  private readonly listeners = new Set<(event: VaultEvent, file?: { name: string; path?: string }) => void>();
   private readonly pathListeners = new Set<(event: VaultEvent, path: string) => void>();
   /** The read of Obsidian's attachment folder setting, started on the first use. */
   private attachment: Promise<unknown> | undefined;
@@ -96,7 +97,7 @@ export class WebVault implements Vault {
     try { return (JSON.parse(await this.files.read('.obsidian/app.json')) as { attachmentFolderPath?: unknown }).attachmentFolderPath ?? '/'; } catch { return null; }
   }
 
-  watch(on: (event: VaultEvent, file?: { name: string }) => void): () => void {
+  watch(on: (event: VaultEvent, file?: { name: string; path?: string }) => void): () => void {
     this.listeners.add(on);
     return () => { this.listeners.delete(on); };
   }
@@ -158,6 +159,27 @@ export class WebVault implements Vault {
     if (needsAddress(name)) this.setBlob(path, bytes);
     this.fire(isNew ? 'create' : 'modify', path);
   }
+
+  /**
+   * The file or folder [from] is [to] now, renamed by the app itself: what is known of the files goes along. Only the
+   * screens are told, not who hears of changes made elsewhere (onChange): nothing went and nothing came.
+   */
+  moved(from: string, to: string): void {
+    const gone = [...this.index.values()].flatMap((f) => { const now = movedPath(f.path, from, to); return now === null ? [] : [{ f, now }]; });
+    if (gone.length === 0) return;
+    this.paths = null;
+    for (const { f, now } of gone) {
+      this.index.delete(f.path);
+      this.index.set(now, entryOf(now, f.mtime, f.size));
+      this.missed.delete(now);
+      const url = this.blobs.get(f.path);
+      if (url) { this.blobs.delete(f.path); this.blobs.set(now, url); }
+    }
+    for (const { now } of gone) for (const l of [...this.listeners]) l('rename', { name: nameOf(now), path: now });
+  }
+
+  /** The file [path] is not in the folder any more, as the app's file list found. */
+  dropped(path: string): void { this.forget(path); }
 
   /** The file of the list that a link's words mean, as Obsidian reads them (moves/links.ts); null when none does. */
   named(text: string, from: string): string | null {

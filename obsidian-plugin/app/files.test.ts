@@ -40,6 +40,14 @@ class Rust {
         this.files.set(at, { bytes: args.slice(), mtime: ++this.time });
         return { mtime: this.time, size: args.length };
       }
+      case 'rename': {
+        const { from, to } = a as unknown as { from: string; to: string };
+        if (this.files.has(`${a.folder}:${to}`)) throw `There is already something at ${to}`;
+        this.files.set(`${a.folder}:${to}`, this.files.get(`${a.folder}:${from}`)!);
+        this.files.delete(`${a.folder}:${from}`);
+        return null;
+      }
+      case 'rmdir': return a.path === 'empty';
       case 'trash': this.files.delete(at); return null;
       case 'walk': this.asked.push(`hidden ${(a as unknown as { hidden: boolean }).hidden}`); return { items: [], more: false };
       case 'open_file': case 'show_file': return null;
@@ -70,6 +78,14 @@ async function run(): Promise<void> {
     assert.equal(told.length, 1, 'a write that failed is not told');
     assert.deepEqual((await files.names('x')).map((e) => `${e.kind} ${e.path}`), ['directory x/旅行', 'file x/a.forma', 'file x/b.md']);
     assert.deepEqual(await files.list(''), ['a.forma', 'b.md']);
+
+    // Another place, never over what is there; the links are the window's business (Files.rename is not given here).
+    await files.write('here.md', 'h');
+    await files.move('here.md', '旅行/here.md');
+    assert.equal(await files.read('旅行/here.md'), 'h');
+    await assert.rejects(files.move('旅行/here.md', '旅行/计划 %.md'), (e) => e instanceof Error && /already/.test(e.message));
+    assert.equal(files.rename, undefined);
+    assert.deepEqual([await files.removeEmpty('empty'), await files.removeEmpty('旅行')], [true, false]);
 
     // A picture beside the map is not read until it is asked for; the folder's list is not a look at any file.
     assert.deepEqual((await files.entries('x', (n) => n.endsWith('.md'))).map((e) => e.looked), [true, false, true]);

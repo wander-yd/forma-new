@@ -1,10 +1,11 @@
 // The file list on the left of the app's window (docs/design/standalone-app.md section 13, step A2): the folder as a tree,
 // every file in it unless the person hides its kind, several lines selected at once (Ctrl, Shift, the arrows), Display, and
-// the buttons under it. It only shows and opens: nothing here moves, renames or deletes a file (that is A3).
-// What the lines are and what is selected is calculated in tree.ts.
+// the buttons under it. A name is typed in its line, and lines are dragged to a folder or cut and pasted (A3b); what is then
+// done with the files is not here (filework.ts). What the lines are and what is selected is calculated in tree.ts.
 
 import { setIcon } from '../icons';
-import { byFolder, dirOf, type Item, kindsIn, NOTHING, pressed, type Row, rowsOf, type Selection, stepped, stillThere, wholeFolder } from './tree';
+import { movedPath } from '../../src/store/saves';
+import { byFolder, dirOf, isSystem, type Item, kindsIn, nameOf, NOTHING, pressed, type Row, rowsOf, type Selection, stepped, stillThere, wholeFolder } from './tree';
 
 export interface FileListHost {
   /** A file was picked: [how] says in which tab. */
@@ -21,6 +22,14 @@ export interface FileListHost {
   keep(): void;
   /** "System files" was switched: the folder is read again. */
   rescan(): void;
+  /** Files can be renamed and moved here. */
+  readonly canMove: boolean;
+  /** [path] is to be called [typed]; resolves with words when it cannot be. */
+  rename(path: string, typed: string): Promise<string | null>;
+  /** [paths] go into the folder [into] ('' the top). */
+  move(paths: string[], into: string): void;
+  undo(): void;
+  say(message: string): void;
 }
 
 /** What of the list is kept on this device. */
@@ -44,6 +53,16 @@ export class FileList {
   system = false;
   /** The file in the tab in front. */
   private current: string | null = null;
+  /** Ctrl+X: these wait for Ctrl+V. */
+  private cut = new Set<string>();
+  /** The line whose name is being typed; the list is not drawn anew under it. */
+  private naming: string | null = null;
+  /** The line whose name is typed as soon as it is there (a folder just made). */
+  private toName: string | null = null;
+  /** Lines are being dragged: the folder they would go into, null when there is none under the mouse. */
+  private drag: { into: string | null } | null = null;
+  /** The press that ended a drag is no click. */
+  private dragged = false;
 
   /**
    * [aside]: the column; [list]: the element in it that holds the lines. [version]: the words under the list and what they
@@ -98,6 +117,8 @@ export class FileList {
     this.system = v.system === true;
     this.revealed.clear();
     this.sel = NOTHING;
+    this.cut.clear();
+    this.naming = this.toName = null;
     this.closeDisplay();
   }
 
@@ -113,6 +134,29 @@ export class FileList {
     if (this.display) this.fillDisplay(this.display);
   }
 
+  /** The file or folder [from] is [to] now: the list shows it there, as it showed it before. */
+  moved(from: string, to: string): void {
+    const now = (path: string): string => movedPath(path, from, to) ?? path;
+    for (const set of [this.open, this.revealed, this.cut]) {
+      const all = [...set];
+      set.clear();
+      for (const p of all) set.add(now(p));
+    }
+    const at = (p: string | null): string | null => (p === null ? null : now(p));
+    this.sel = { picked: new Set([...this.sel.picked].map(now)), anchor: at(this.sel.anchor), cursor: at(this.sel.cursor) };
+    if (this.items) this.setItems(this.items.map((i) => ({ ...i, path: now(i.path) })), this.more);
+  }
+
+  /** The folder a new file or a pasted one goes into: the one the cursor is on, or is in. */
+  private get here(): string {
+    const at = this.at;
+    return at === undefined ? '' : at.kind === 'folder' ? at.path : dirOf(at.path);
+  }
+
+  private get at(): Extract<Row, { kind: 'file' | 'folder' }> | undefined {
+    return this.rows.find((r) => r.kind !== 'hidden' && r.path === this.sel.cursor) as Extract<Row, { kind: 'file' | 'folder' }> | undefined;
+  }
+
   setCurrent(path: string | null): void {
     if (path === this.current) return;
     this.current = path;
@@ -124,11 +168,14 @@ export class FileList {
   draw(): void {
     if (this.items === undefined) { this.list.replaceChildren(); return; }
     if (this.items === null) { this.words('Reading the folder…'); return; }
+    if (this.naming !== null) return; // (drawn when the name is typed)
     this.rows = rowsOf(this.folders, { open: this.open, hidden: this.hidden, system: this.system, revealed: this.revealed });
     this.sel = stillThere(this.sel, this.rows);
     if (this.rows.length === 0) { this.words('This folder is empty.'); return; }
     this.list.replaceChildren(...this.rows.map((r) => this.row(r)));
     if (this.more) this.note('There are more files than are listed here.');
+    if (this.drag) this.showDrop();
+    if (this.toName !== null && this.lineOf(this.toName)) this.type(this.toName);
   }
 
   private words(text: string): void {
@@ -156,7 +203,7 @@ export class FileList {
     }
     el.className = [
       'fw-row', r.kind === 'folder' ? 'fw-folder' : 'fw-file', r.path === this.current ? 'is-open' : '', this.sel.picked.has(r.path) ? 'is-picked' : '',
-      this.sel.cursor === r.path ? 'is-cursor' : '', r.system ? 'is-system' : '',
+      this.sel.cursor === r.path ? 'is-cursor' : '', r.system ? 'is-system' : '', [...this.cut].some((c) => movedPath(r.path, c, c) !== null) ? 'is-cut' : '',
     ].filter(Boolean).join(' ');
     el.dataset.path = r.path;
     el.setAttribute('role', 'treeitem');
@@ -176,8 +223,13 @@ export class FileList {
       badge.textContent = r.badge;
     }
     const folder = r.kind === 'folder';
-    el.addEventListener('mousedown', (e) => { e.preventDefault(); this.list.focus({ preventScroll: true }); }); // (no words selected by Shift+click, no autoscroll by the middle button)
+    el.addEventListener('mousedown', (e) => { // (no words selected by Shift+click, no autoscroll by the middle button)
+      e.preventDefault();
+      this.list.focus({ preventScroll: true });
+      if (e.button === 0 && !r.system && !e.shiftKey && !e.ctrlKey && !e.metaKey) this.press(r.path, e);
+    });
     el.addEventListener('click', (e) => {
+      if (this.dragged) return;
       const keys = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey };
       this.sel = pressed(this.sel, this.rows, r.path, keys);
       if (keys.ctrl || keys.shift) { this.draw(); return; }
@@ -189,7 +241,7 @@ export class FileList {
     el.addEventListener('contextmenu', (e) => {
       e.preventDefault();
       if (!this.sel.picked.has(r.path)) { this.sel = pressed(this.sel, this.rows, r.path, {}); this.draw(); }
-      this.host.menu({ path: r.path, dir: folder }, this.rows.flatMap((x) => (x.kind !== 'hidden' && this.sel.picked.has(x.path) ? [x.path] : [])), e);
+      this.host.menu({ path: r.path, dir: folder }, this.picked(), e);
     });
     return el;
   }
@@ -202,8 +254,8 @@ export class FileList {
 
   private key(e: KeyboardEvent): void {
     if (e.altKey || e.isComposing) return;
-    const ctrl = e.ctrlKey || e.metaKey;
-    const at = this.rows.find((r) => r.kind !== 'hidden' && r.path === this.sel.cursor) as Extract<Row, { kind: 'file' | 'folder' }> | undefined;
+    const ctrl = e.ctrlKey || e.metaKey, { at } = this;
+    const letter = ctrl && !e.shiftKey && this.host.canMove ? e.key.toLowerCase() : '';
     const move = (by: 1 | -1): void => { this.sel = stepped(this.sel, this.rows, by, e.shiftKey); this.draw(); this.showCursor(); };
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') move(e.key === 'ArrowDown' ? 1 : -1);
     else if (ctrl && e.key.toLowerCase() === 'a') { this.sel = wholeFolder(this.sel, this.rows); this.draw(); }
@@ -212,6 +264,11 @@ export class FileList {
       if (at.kind === 'folder' && at.open) this.toggle(at.path);
       else if (dirOf(at.path) !== '') { this.sel = pressed(this.sel, this.rows, dirOf(at.path), {}); this.draw(); this.showCursor(); }
     } else if (e.key === 'Enter' && at) { if (at.kind === 'folder') this.toggle(at.path); else this.host.open(at.path, ctrl ? 'new' : 'here'); }
+    else if (e.key === 'F2' && at) this.rename(at.path);
+    else if (letter === 'x' && this.sel.picked.size > 0) { this.cut = new Set(this.picked()); this.draw(); }
+    else if (letter === 'v' && this.cut.size > 0) this.paste();
+    else if (letter === 'z' && !e.repeat) this.host.undo();
+    else if (e.key === 'Escape' && this.cut.size > 0) { this.cut.clear(); this.draw(); }
     else if (e.key === 'Escape') { if (this.sel.picked.size > 1 && this.sel.cursor !== null) { this.sel = pressed(this.sel, this.rows, this.sel.cursor, {}); this.draw(); } else this.host.leave(); }
     else return;
     e.preventDefault();
@@ -220,6 +277,142 @@ export class FileList {
 
   private showCursor(): void {
     this.list.querySelector('.is-cursor')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** The selected lines, in order. */
+  private picked(): string[] {
+    return this.rows.flatMap((r) => (r.kind !== 'hidden' && this.sel.picked.has(r.path) ? [r.path] : []));
+  }
+
+  private paste(): void {
+    const paths = [...this.cut];
+    this.cut.clear();
+    this.draw();
+    this.host.move(paths, this.here);
+  }
+
+  // ------------------------------------------------------------ a name typed in its line
+
+  private lineOf(path: string): HTMLElement | null {
+    return this.list.querySelector<HTMLElement>(`.fw-row[data-path="${CSS.escape(path)}"]`);
+  }
+
+  /** The name of [path] is typed in its line, also when that line is still to come. */
+  rename(path: string): void {
+    if (!this.host.canMove || this.naming !== null) return;
+    for (let d = dirOf(path); d !== ''; d = dirOf(d)) this.open.add(d);
+    this.toName = path;
+    this.draw();
+  }
+
+  private type(path: string): void {
+    this.toName = null;
+    const line = this.lineOf(path), title = line?.querySelector<HTMLElement>('.fw-row-text');
+    const row = this.rows.find((r) => r.kind !== 'hidden' && r.path === path);
+    if (!line || !title || row?.kind === 'hidden' || row?.system !== false) return;
+    this.sel = pressed(this.sel, this.rows, path, {});
+    this.naming = path;
+    const input = this.doc.createElement('input');
+    input.type = 'text';
+    input.className = 'fw-name';
+    input.value = row.title;
+    input.setAttribute('aria-label', 'Name');
+    title.replaceWith(input);
+    let over = false;
+    const end = (back: boolean): void => {
+      over = true;
+      this.naming = null;
+      this.draw();
+      if (back) this.list.focus({ preventScroll: true });
+    };
+    const give = async (left: boolean): Promise<void> => {
+      if (over) return;
+      if (input.value.trim() === row.title) { end(!left); return; }
+      over = true;
+      input.readOnly = true;
+      const wrong = await this.host.rename(path, input.value).catch((e: Error) => e.message);
+      if (this.naming !== path) return; // (another folder is open by now)
+      if (wrong !== null) this.host.say(wrong);
+      if (wrong === null || left) { end(!left); return; }
+      over = false;
+      input.readOnly = false;
+      input.focus();
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation(); // (the arrows, Ctrl+A and Ctrl+Z are the box's here)
+      if (e.isComposing) return;
+      if (e.key === 'Enter') { e.preventDefault(); void give(false); } else if (e.key === 'Escape') { e.preventDefault(); if (!over) end(true); }
+    });
+    input.addEventListener('blur', () => void give(true));
+    for (const type of ['mousedown', 'click', 'contextmenu', 'auxclick']) input.addEventListener(type, (e) => e.stopPropagation());
+    input.focus();
+    input.select();
+    line.scrollIntoView({ block: 'nearest' });
+  }
+
+  // ------------------------------------------------------------ dragging lines to a folder
+
+  /** The mouse went down on the line [path]: moved with it, the line (with the others selected, if it is one of them) is dragged. */
+  private press(path: string, down: MouseEvent): void {
+    if (!this.host.canMove || this.naming !== null) return;
+    const { doc } = this, win = doc.defaultView ?? window;
+    let ghost: HTMLElement | null = null, paths: string[] = [], scroll = 0, by = 0, rest = 0, on: string | null = null;
+    const move = (e: MouseEvent): void => {
+      if (!ghost) {
+        if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5) return;
+        if (!this.sel.picked.has(path)) this.sel = pressed(this.sel, this.rows, path, {});
+        paths = this.picked().filter((p) => !isSystem(p));
+        ghost = this.doc.body.appendChild(doc.createElement('div'));
+        ghost.className = 'fw-drag';
+        ghost.textContent = paths.length === 1 ? nameOf(paths[0]) : `${paths.length} selected`;
+        this.drag = { into: null };
+        this.draw();
+        scroll = win.setInterval(() => { this.list.scrollTop += by; }, 30);
+      }
+      ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
+      const box = this.list.getBoundingClientRect(), over = doc.elementFromPoint(e.clientX, e.clientY);
+      by = e.clientY < box.top + 24 ? -8 : e.clientY > box.bottom - 24 ? 8 : 0;
+      const line = over?.closest<HTMLElement>('.fw-row'), folder = line?.classList.contains('fw-folder') ? line.dataset.path! : null;
+      this.drag!.into = !over || !this.list.contains(over) ? null : folder ?? (line?.dataset.path !== undefined ? dirOf(line.dataset.path) : '');
+      this.showDrop();
+      // Resting on a folder that is closed opens it.
+      if (folder !== on) {
+        on = folder;
+        win.clearTimeout(rest);
+        if (folder !== null && !this.open.has(folder)) rest = win.setTimeout(() => { this.open.add(folder); this.draw(); this.host.keep(); }, 700);
+      }
+    };
+    const end = (drop: boolean): void => {
+      doc.removeEventListener('mousemove', move, true);
+      doc.removeEventListener('mouseup', up, true);
+      doc.removeEventListener('keydown', key, true);
+      win.removeEventListener('blur', off);
+      win.clearInterval(scroll);
+      win.clearTimeout(rest);
+      if (!ghost) return;
+      ghost.remove();
+      const into = this.drag?.into ?? null;
+      this.drag = null;
+      this.showDrop();
+      this.dragged = true;
+      win.setTimeout(() => { this.dragged = false; }, 0);
+      this.draw();
+      if (drop && into !== null) this.host.move(paths, into);
+    };
+    const up = (): void => end(true), off = (): void => end(false);
+    const key = (e: KeyboardEvent): void => { if (e.key === 'Escape' && ghost) { e.preventDefault(); e.stopPropagation(); end(false); } };
+    doc.addEventListener('mousemove', move, true);
+    doc.addEventListener('mouseup', up, true);
+    doc.addEventListener('keydown', key, true);
+    win.addEventListener('blur', off);
+  }
+
+  /** Where the dragged lines would go: that folder's line, or the whole list for the top. */
+  private showDrop(): void {
+    const into = this.drag?.into ?? null;
+    for (const el of this.list.querySelectorAll('.is-drop')) el.classList.remove('is-drop');
+    this.list.classList.toggle('is-drop', into === '');
+    if (into) this.lineOf(into)?.classList.add('is-drop');
   }
 
   // ------------------------------------------------------------ Display
