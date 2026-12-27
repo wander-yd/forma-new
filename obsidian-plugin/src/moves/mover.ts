@@ -113,6 +113,9 @@ const hasLinks = (path: string): boolean => (extOf(path) === 'md' || isMap(path)
 
 const NOTHING: Done = { moved: [], left: [], links: 0, failed: [], unchanged: 0 };
 
+/** [text], or an error when the file is not in UTF-8: written again, the letters that could not be read would be lost. */
+const readable = (text: string): string => { if (text.includes('\uFFFD')) throw new Error('not in UTF-8'); return text; };
+
 /** Several names one after the other are one move, from the first to the last. */
 function composed(names: readonly Move[]): Move[] {
   const out: Move[] = [];
@@ -396,7 +399,7 @@ export class Mover {
         let first = true; // (later: a step of the map from before the go, that is taken back)
         const ok = await (isMap(path)
           ? host.followMap(path, moves, (sheets) => { const now = first; first = false; return now ? follow((by, c) => inSheets(sheets, by, c), mine) : inSheets(sheets, rules, []); })
-          : host.followNote(path, (text) => follow((by, c) => relinkText(text, old, path, by, c, back), mine))).catch(() => false);
+          : host.followNote(path, (text) => readable(text) && follow((by, c) => relinkText(text, old, path, by, c, back), mine))).catch(() => false);
         if (!ok) { failed.push(path); return; }
         if (what === 'links' && go.links) links++;
         if (mine.length > 0) changed.set(path, mine);

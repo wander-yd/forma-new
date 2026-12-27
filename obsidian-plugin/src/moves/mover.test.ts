@@ -507,5 +507,14 @@ void (async () => {
     const [a, b] = detachedOf(rome.doc.sheets[0].rootTopic);
     assert.deepEqual([a.title, (b.formaDoc as { file: string }).file], ['[[Trip]]', 'Done/Trip.md']);
   }
+  // ---- a note that is no UTF-8 (an old one, written in GBK): it is not written, or its words were gone, and that is said
+  {
+    const d = vault(), app = new App(d), old = Uint8Array.from([0xc4, 0xe3, 0xba, 0xc3, ...utf.encode(' [[Plans/Trip]]')]);
+    d.put('Old.md', old);
+    const done = await app.move(['Plans/Trip.md'], 'Done');
+    for (let i = 0; i < 200; i++) await null;
+    assert.deepEqual(done!.failed, ['Old.md']);
+    assert.deepEqual(d.map.get('Old.md')!.bytes, old);
+  }
   console.log('moves/mover: ok');
 })().catch((e) => { console.error(e); process.exit(1); });
