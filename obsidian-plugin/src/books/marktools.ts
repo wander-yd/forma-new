@@ -81,6 +81,8 @@ export class MarkTools {
   private readonly style: HTMLStyleElement;
   private menu: HTMLElement | null = null;
   private target: Target | null = null;
+  /** The highlight the bar is for, as it was: another device can delete it meanwhile, and what is done here still counts. */
+  private held: Shown | null = null;
   /** Where a note is typed, and what it was when the bar opened or was last saved. */
   private note: HTMLTextAreaElement | null = null;
   private saved = '';
@@ -158,7 +160,8 @@ export class MarkTools {
 
   private down(e: PointerEvent): void {
     if (e.button !== 0 || this.holds(e.target as Node)) return;
-    const onPage = this.page.frame.contains(e.target as Node);
+    // (A drag over words may begin beside them, in the margin.)
+    const onPage = this.page.frame.contains(e.target as Node) || e.target === this.page.area;
     this.close();
     if (!onPage) return;
     this.pressed = { x: e.clientX, y: e.clientY };
@@ -203,16 +206,16 @@ export class MarkTools {
     if (range) this.openNew(range);
     const target = this.target;
     if (!target) return;
-    let there: Shown | undefined;
-    if ('id' in target) there = this.acts.byId(target.id);
-    else {
-      const found = target.place && this.finder.find(target.place);
-      there = found ? this.acts.atPlace(found) : undefined;
-    }
-    if (!there) { this.pick(this.colour()); return; }
+    if ('range' in target) { this.pick(this.colour()); return; }
+    const there = this.current(target.id);
     // (What was written is not thrown away by a key: the bar shows, with its trash.)
-    if (there.note !== '') { if ('range' in target) { this.close(); this.unselect(); this.openOld(there); } return; }
-    this.remove(there);
+    if (there && there.note === '') this.remove(there);
+  }
+
+  /** Escape: the bar goes, and the words are no longer selected. */
+  dismiss(): void {
+    this.close();
+    this.unselect();
   }
 
   undo(): void {
@@ -230,12 +233,19 @@ export class MarkTools {
   private openNew(range: Range): void {
     const shown = this.page.shown();
     if (!shown) return;
-    this.show({ place: this.placeOf(range), range, chapter: shown.chapter });
+    const place = this.placeOf(range), found = place && this.finder.find(place), there = found ? this.acts.atPlace(found) : undefined;
+    // (Words that are marked already are that highlight, with what was written.)
+    if (there) this.openOld(there);
+    else this.show({ place, range, chapter: shown.chapter });
   }
 
   private openOld(mark: Shown): void {
     this.show({ id: mark.mark.id });
     if (mark.note !== '') this.typing(false);
+  }
+
+  private current(id: string): Shown | null {
+    return this.acts.byId(id) ?? (this.held?.marks.some((m) => m.id === id) ? this.held : null);
   }
 
   private show(target: Target): void {
@@ -246,6 +256,7 @@ export class MarkTools {
     this.target = target;
     this.menu = menu;
     const old = 'id' in target ? this.acts.byId(target.id) : undefined, can = 'id' in target ? !!old : target.place !== null;
+    this.held = old ?? null;
     this.saved = old?.note ?? '';
     if (can) {
       for (const c of COLOURS) {
@@ -305,13 +316,16 @@ export class MarkTools {
     const note = box.value.trim() === '' ? '' : box.value;
     if (note === this.saved) return;
     if ('id' in target) {
-      const now = this.acts.byId(target.id);
+      const now = this.current(target.id);
       if (!now) return;
       this.saved = note;
       this.acts.change(now, { note });
+      this.held = this.acts.byId(target.id) ?? now;
     } else if (target.place) {
       this.saved = note;
-      this.target = { id: this.acts.mark(target.place, this.colour(), note, this.page.nameOf(target.chapter) || null) };
+      const id = this.acts.mark(target.place, this.colour(), note, this.page.nameOf(target.chapter) || null);
+      this.target = { id };
+      this.held = this.acts.byId(id) ?? null;
     }
     this.after();
   }
@@ -322,7 +336,7 @@ export class MarkTools {
     this.marking.rememberColour(colour);
     if ('id' in target) {
       this.commit();
-      const now = this.acts.byId(target.id);
+      const now = this.current(target.id);
       if (now) this.acts.change(now, { colour });
     } else {
       if (!target.place) return;
@@ -357,7 +371,7 @@ export class MarkTools {
     let range: Range | null = null;
     if ('range' in target) range = target.range;
     else {
-      const place = this.acts.byId(target.id)?.place;
+      const place = this.current(target.id)?.place;
       range = place ? this.rangeOf(place) : null;
     }
     const words = range && this.page.words(range);
@@ -393,7 +407,7 @@ export class MarkTools {
     if ((this.window()?.CSS?.highlights ?? null) !== this.painted) this.draw();
     const menu = this.menu, target = this.target;
     if (!menu || !target) return;
-    const place = 'id' in target ? this.acts.byId(target.id)?.place : null;
+    const place = 'id' in target ? this.current(target.id)?.place : null;
     const range = 'range' in target ? target.range : place ? this.rangeOf(place) : null;
     const frame = this.page.frame.getBoundingClientRect(), area = this.page.area.getBoundingClientRect();
     const rects = [...(range?.getClientRects() ?? [])].filter((r) => r.width > 0 && r.right > frame.left + 1 && r.left < frame.right - 1);

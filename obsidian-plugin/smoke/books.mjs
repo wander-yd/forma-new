@@ -128,7 +128,8 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
       if (i < 0) continue;
       r.setStart(p.firstChild, i);
       r.setEnd(p.firstChild, i + w.length);
-      const rects = [...r.getClientRects()], a = rects[0], b = rects.at(-1);
+      const rects = [...r.getClientRects()], a = rects[0], b = rects.at(-1), frame = document.querySelector('.fn-book-frame').getBoundingClientRect();
+      if (a.left < frame.left - 1 || a.right > frame.right + 1) continue; // (on another page)
       return { from: [a.left + 1, a.top + a.height / 2], to: [b.right - 1, b.top + b.height / 2] };
     }
     return null;
@@ -194,6 +195,32 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.evaluate(() => window.reading.read());
     await page.waitForFunction(() => window.reading.painted().length > 0);
     same(await painted(), ['blue: counted the waves | before the tide', 'note: counted the waves', 'pink: walked by the sea'], 'opened again, they are there');
+    // The same words selected again are that highlight, with what was written.
+    for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft');
+    await select(page, 'walked by the sea');
+    await press('mark-note');
+    await page.keyboard.type('first');
+    await page.keyboard.press('Enter');
+    await select(page, 'walked by the sea');
+    same([await bar.locator('textarea').inputValue(), await bar.locator('[data-book="mark-delete"]').count()], ['first', 1], 'marked words that are selected again show their note');
+    await page.keyboard.press('Escape');
+
+    // Deleted on the phone while a note is typed: what is typed is kept.
+    await select(page, 'walked by the sea');
+    await bar.locator('textarea').fill('typed here');
+    await page.evaluate(async () => { window.reading.phoneDeletes(); await window.reading.check(); });
+    await page.waitForFunction(() => !window.reading.painted().some((p) => p.startsWith('pink')));
+    await bar.locator('textarea').press('Enter');
+    await page.waitForFunction(() => window.reading.marked().includes('walked by the sea pink "typed here"'));
+
+    // A drag that begins beside the text.
+    const { to } = await ends(page, 'The keeper of the clocks');
+    const frame = await page.locator('.fn-book-frame').boundingBox();
+    await page.mouse.move(frame.x - 12, to[1]);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps: 3 });
+    await page.mouse.up();
+    await bar.waitFor({ timeout: 2000 });
     same(trouble, [], 'no errors on the page');
     await page.close();
   });

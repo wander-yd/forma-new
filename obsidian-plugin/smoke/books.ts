@@ -186,4 +186,9 @@ function marks(count: number): { named: number; wrong: string[]; ruby: string | 
 (window as unknown as { reading: object }).reading = { read, clock, phoneRead, seen, webs, kept, told: () => told, check: () => reader!.check(), openAt: (chapter: string, at: number) => reader!.openAt({ chapter, at }),
   /** What this device's highlights file has. */
   marked: () => (parseMarks(markFiles.get(ownMarksName('pc')) ?? '{}', ownMarksName('pc'), 'm') ?? []).map((m) => `${m.deleted ? 'deleted ' : ''}${m.text} ${m.colour}${m.note ? ` "${m.note}"` : ''}`),
+  /** The phone deletes every highlight this computer has. */
+  phoneDeletes: () => {
+    const marks = (parseMarks(markFiles.get(ownMarksName('pc')) ?? '{}', ownMarksName('pc'), 'm') ?? []).map((m) => ({ ...m.raw, deleted: true, changed: new Date(m.changed + 1).toISOString() }));
+    markFiles.set('marks-phone.json', JSON.stringify({ format: 'reading-app-marks', version: 1, books: [{ md5: 'm', marks }] }));
+  },
   painted: () => [...CSS.highlights].filter(([name]) => name.startsWith('forma-hl-')).map(([name, h]) => `${name.split('-').pop()}: ${[...h].map(String).join(' | ')}`).sort() };

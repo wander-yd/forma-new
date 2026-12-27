@@ -772,7 +772,7 @@ export class BookReader {
   private key(e: KeyboardEvent): void {
     const on = e.target as HTMLElement;
     const take = (): void => { e.preventDefault(); e.stopPropagation(); };
-    if (e.key === 'Escape' && this.marks?.open) { take(); this.marks.close(); this.focus(); return; }
+    if (e.key === 'Escape' && this.marks?.open) { take(); this.marks.dismiss(); this.focus(); return; }
     if (e.key === 'Escape' && this.open !== null) { take(); this.close(); return; }
     const typed = on.tagName === 'INPUT' || on.tagName === 'TEXTAREA', command = e.ctrlKey || e.metaKey;
     if (command && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') { take(); this.show('find'); return; }
