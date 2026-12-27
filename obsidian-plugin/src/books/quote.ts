@@ -41,6 +41,24 @@ export function quoteLines(piece: Node, inPre = false): string[] {
   return lines;
 }
 
+/** The words selected on the chapter's [page], no further than it reaches; null when none are. */
+export function selectionIn(page: HTMLElement): Range | null {
+  const selection = page.ownerDocument.defaultView!.getSelection();
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+  // (It must begin or end in the text: "select all" is of the whole window, not of words of the book.)
+  if (!page.contains(selection.anchorNode) && !page.contains(selection.focusNode)) return null;
+  const range = selection.getRangeAt(0).cloneRange();
+  if (!page.contains(range.startContainer)) range.setStart(page, 0);
+  if (!page.contains(range.endContainer)) range.setEnd(page, page.childNodes.length);
+  return range;
+}
+
+/** The words of [range] on a chapter's page, a line a paragraph. */
+export function linesOf(range: Range): string[] {
+  const around = range.commonAncestorContainer;
+  return quoteLines(range.cloneContents(), !!(around.nodeType === 1 ? around as Element : around.parentElement)?.closest('pre'));
+}
+
 /** How far into the words of [root] the first word at or after ([node], [offset]) is, 0 to 1. */
 export function shareOf(root: Node, node: Node, offset: number): number {
   const all = root.textContent ?? '';
