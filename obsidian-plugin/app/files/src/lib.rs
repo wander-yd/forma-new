@@ -1,6 +1,7 @@
 //! The files side of Forma's own app: the one folder it has open (folder.rs) and the turns that programs on this
 //! computer take at a file (turns.rs). No window and no Tauri here, so that `cargo test` runs it alone, on any system.
 
+mod bin;
 pub mod folder;
 pub mod turns;
 

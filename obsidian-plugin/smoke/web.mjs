@@ -452,6 +452,88 @@ await part('web app window: small slips while moving files', async () => {
   await page.close();
 });
 
+// Files deleted, taken back and copied in the window's list (A3c).
+await part('web app window: files deleted and copied', async () => {
+  const page = await open(false);
+  await page.evaluate(async () => {
+    await web.put('Home.forma', web.sample(['H1']));
+    await web.put('a/One.forma', web.sample(['O1']));
+    await web.put('a/Two.md', 'To [[One.forma]] ![](./pic.png)');
+    await web.put('a/pic.png', [1]);
+    await web.put('b/.keep', '');
+    await web.put('.obsidian/app.json', '{"trashOption":"local"}');
+  });
+  await page.evaluate((s) => web.startDesk(s, true), standIn);
+  await page.click('.fw-open-btn');
+  const row = (name) => page.locator('.fw-list .fw-row', { hasText: name }).first();
+  const there = (path) => page.evaluate((p) => web.exists(p), path);
+  const toast = (words) => until(page, (w) => { const t = document.querySelector('.fw-toast.is-shown'); return t && t.textContent.includes(w); }, words, `app: it says "${words}"`);
+  const asked = async () => { await page.locator('.fw-ask').waitFor({ timeout: 4000 }).catch(async (e) => { await page.screenshot({ path: '/tmp/d.png' }); throw e; }); return page.locator('.fw-ask').textContent(); };
+  await until(page, () => document.querySelectorAll('.fw-row').length >= 3, null, 'app: the list is there');
+  await row('a').click();
+  await row('One').click();
+  await until(page, () => web.drawn().includes('O1'), null, 'app: a space is open');
+
+  // The open file, while a title is being typed, and a note: Delete, asked once; Cancel leaves all.
+  const p = await page.evaluate(() => web.point('O1'));
+  await page.mouse.click(p.x, p.y);
+  await wait(450);
+  await page.keyboard.press('Tab');
+  await editorOpen(page);
+  await page.keyboard.type('Typed');
+  await row('Two').click({ modifiers: ['Control'] });
+  await page.keyboard.press('Delete');
+  ok(/Delete 2 files\?.*\.trash.*Undo brings them back/.test(await asked()), 'app: it asks, with how many and where they go');
+  await page.click('.fw-ask button:has-text("Cancel")');
+  await wait(100);
+  ok(await there('a/One.forma') && await there('a/Two.md'), 'app: Cancel deletes nothing');
+  await page.keyboard.press('Delete');
+  await asked();
+  await page.click('.fw-ask button:has-text("Delete")');
+  await toast('Deleted 2 files');
+  same([await there('a/One.forma'), await there('a/Two.md'), (await page.evaluate(() => web.names('.trash')))], [false, false, ['One.forma', 'Two.md']], 'app: they are in .trash');
+  await until(page, () => ![...document.querySelectorAll('.fw-tab')].some((t) => t.title.includes('One')) && ![...document.querySelectorAll('.fw-row')].some((r) => /One|Two/.test(r.textContent)), null, 'app: its tab is closed and the list has them no more');
+  await wait(1200);
+  same(await there('a/One.forma'), false, 'app: a late save does not make it again');
+  await page.locator('.fw-toast button').click();
+  await toast('2 files are back');
+  same(await page.evaluate(async () => web.tree(await web.get('a/One.forma'))), 'Central(O1(Typed))', 'app: Undo brings it back with what was being typed');
+  await until(page, () => [...document.querySelectorAll('.fw-row')].some((r) => /One/.test(r.textContent)), null, 'app: the list has it again');
+  await row('One').click();
+  await until(page, () => web.drawn().includes('Typed'), null, 'app: and it opens');
+
+  // To a folder: the copies lead to each other, the copied space has ids of its own; Undo takes the copies only.
+  await row('Two').click({ modifiers: ['Control'] });
+  await row('Two').click({ button: 'right' });
+  await page.click('.fw-menu-item:has-text("Copy to")');
+  await page.keyboard.type('b');
+  await page.keyboard.press('Enter');
+  await toast('Copied to b: 2 files');
+  same(await page.evaluate(async () => [web.tree(await web.get('b/One.forma')), new TextDecoder().decode(new Uint8Array(await web.get('b/Two.md')))]), ['Central(O1(Typed))', 'To [[One.forma]] ![](../a/pic.png)'], 'app: the copies, with links that lead');
+  ok(await page.evaluate(async () => { const id = (b) => web.sheets(b).match(/"rootTopic":\{"id":"([^"]+)"/)?.[1]; const [x, y] = [id(await web.get('a/One.forma')), id(await web.get('b/One.forma'))]; return x && y && x !== y; }), 'app: a copied space has an id of its own');
+  await page.locator('.fw-toast button').click();
+  await toast('The copies are in .trash');
+  same([await there('b/One.forma'), await there('b/Two.md'), await there('a/One.forma')], [false, false, true], 'app: Undo takes the copies away only');
+
+  // The computer's bin: a folder with everything in it; one that takes none from here.
+  await page.evaluate(() => { web.bin(true); return web.put('.obsidian/app.json', '{"promptDelete":false}'); });
+  await page.keyboard.press('Escape');
+  await row('a').click({ button: 'right' });
+  await page.click('.fw-menu-item:has-text("Delete")');
+  ok(/Delete the folder a\?With 3 files in the folder\..*recycle bin of this computer/.test(await asked()), 'app: a folder is always asked about, with what is in it');
+  await page.click('.fw-ask button:has-text("Delete")');
+  await toast('Deleted a');
+  same([await page.evaluate(() => web.bin()), await page.locator('.fw-toast button:visible').count()], [['a'], 0], 'app: to the recycle bin, which the app cannot take it back from');
+  await page.evaluate(() => web.bin(false));
+  await row('Home').click();
+  await until(page, () => web.drawn().includes('H1'), null, 'app: another space');
+  await row('Home').click({ button: 'right' });
+  await page.click('.fw-menu-item:has-text("Delete")');
+  await toast('Deleted Home.forma · in .trash');
+  same(await there('Home.forma'), false, 'app: one file is not asked about when Obsidian is set so');
+  await page.close();
+});
+
 await part('web app window: folders, and a move cut off', async () => {
   const page = await open(false);
   await page.evaluate(async () => {

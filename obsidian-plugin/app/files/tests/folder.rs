@@ -159,6 +159,39 @@ fn the_trash_keeps_everything() {
 }
 
 #[test]
+fn what_is_in_the_trash_comes_back() {
+    let p = place();
+    p.folder.write("a/b/Note.md", b"note").unwrap();
+    p.folder.write("a/v1.2/x.md", b"x").unwrap();
+    assert_eq!(p.folder.trash("a/v1.2").unwrap().as_deref(), Some(".trash/v1.2"));
+    p.folder.write("a/v1.2/x.md", b"y").unwrap();
+    assert_eq!(p.folder.trash("a/v1.2").unwrap().as_deref(), Some(".trash/v1.2 1"), "a folder has no extension");
+    let kept = p.folder.trash("a").unwrap().unwrap();
+    assert!(!p.folder.exists("a").unwrap());
+    p.folder.put_back(&kept, "a").unwrap();
+    p.folder.put_back(".trash/v1.2", "a/new/v1.2").unwrap();
+    assert_eq!([p.folder.read("a/b/Note.md").unwrap(), p.folder.read("a/new/v1.2/x.md").unwrap()], [b"note".to_vec(), b"x".to_vec()]);
+    let says = |r: Result<(), String>, what: &str| { let e = r.unwrap_err(); assert!(e.contains(what), "{e}"); };
+    says(p.folder.put_back(".trash/v1.2 1", "a/b"), "already");
+    says(p.folder.put_back(".trash/no", "no"), ".trash/no");
+    for kept in ["a/b", ".trash/../a", ".trash/v1.2 1/x.md", ".obsidian/app.json", ".trash", ""] { says(p.folder.put_back(kept, "c"), "not in the trash"); }
+    says(p.folder.put_back(".trash/v1.2 1", ".obsidian/plugins"), "not a path");
+    for path in ["", ".", "../x", ".obsidian", "a/.x"] { assert!(p.folder.trash(path).is_err() && p.folder.recycle(path).is_err(), "{path}"); }
+}
+
+#[test]
+fn a_copy_is_whole_and_over_nothing() {
+    let p = place();
+    p.folder.write("a/photo.png", &vec![7; 300_000]).unwrap();
+    p.folder.copy("a/photo.png", "c/d/photo.png").unwrap();
+    assert_eq!(p.folder.read("c/d/photo.png").unwrap(), vec![7; 300_000]);
+    assert!(p.folder.copy("a/photo.png", "c/d/photo.png").unwrap_err().contains("already"));
+    assert!(p.folder.copy("a", "b").unwrap_err().contains("not a file"));
+    assert!(p.folder.copy("a/no", "b").is_err() && p.folder.copy("a/photo.png", ".obsidian/x.png").is_err() && p.folder.copy("../x", "b").is_err());
+    assert_eq!(fs::read_dir(p.root.join("c/d")).unwrap().count(), 1, "nothing unfinished is left");
+}
+
+#[test]
 fn a_rename_never_takes_the_place_of_anything() {
     let p = place();
     p.folder.write("a/Plan.forma", b"plan").unwrap();

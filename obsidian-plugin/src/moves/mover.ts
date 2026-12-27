@@ -181,6 +181,24 @@ export class Mover {
   /** The same for a page's new name, which is not kept back when there is no room. */
   private noteNames(): void { try { this.note(); } catch { /* not kept: only a crash just now would leave its links behind */ } }
 
+  /** Another thing done with files (a delete, a copy), in turn with the goes, once what was typed is saved and every page's file has its name. */
+  turn<T>(job: () => Promise<T>): Promise<T> {
+    return this.queue(async () => {
+      await this.host.settled();
+      await this.laggards();
+      return job();
+    });
+  }
+
+  /** The last go is not taken back any more: something else was done since. */
+  forget(): void { this.last = null; }
+
+  /** [work] in turn with whoever writes what is at [path], or an open file in that folder. */
+  async hold(path: string, work: () => Promise<void>): Promise<void> {
+    const held = [...new Set([path, ...this.host.openAt(path)])];
+    await held.reduceRight<() => Promise<void>>((inner, p) => () => this.host.hold(p, inner), work)();
+  }
+
   /** Moves what [plan] says; null: the person said no. What cannot be moved is told in the answer. */
   move(plan: Plan): Promise<Done | null> {
     return this.queue(async () => {
@@ -347,9 +365,7 @@ export class Mover {
     // (Then it may also have got another name since.)
     if (again && !(await host.exists(m.from)) && (this.waiting.some((w) => w.from === m.to) || (await host.exists(m.to)))) { over(); return; }
     // No save of an open map or note comes between the disk's rename and theirs: it would make the old file again.
-    const held = [...new Set([m.from, ...host.openAt(m.from)])];
-    const work = async (): Promise<void> => { await host.rename(m.from, m.to); over(); };
-    await held.reduceRight<() => Promise<void>>((inner, path) => () => host.hold(path, inner), work)();
+    await this.hold(m.from, async () => { await host.rename(m.from, m.to); over(); });
   }
 
   /** The links follow [moved], which are done, and the names that Forma gave files itself until now; then the go is over. */

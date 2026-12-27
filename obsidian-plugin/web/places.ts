@@ -27,6 +27,13 @@ export interface ShellFiles extends Files {
   move?(from: string, to: string): Promise<void>;
   /** Takes an empty folder away; whether it did. */
   removeEmpty?(path: string): Promise<boolean>;
+  /** Puts a file or folder in the computer's recycle bin; false: that takes none from here, and it stays. */
+  recycle?(path: string): Promise<boolean>;
+  /** Puts a file or folder in the folder .trash: where it is there; null when there was none. And back from there, never over anything. */
+  toTrash?(path: string): Promise<string | null>;
+  putBack?(kept: string, path: string): Promise<void>;
+  /** A copy of a file, never over one that is there; its folder is made. */
+  copy?(from: string, to: string): Promise<void>;
 }
 
 /** Tells the vault of a file that was written (its bytes, and its time after that). */

@@ -1,15 +1,18 @@
-// What the app's file list does with files (docs/design/standalone-app.md §13, A3b): Rename, Move to…, New folder, Undo.
-// What goes where is worked out in src/moves/plan.ts, done with its links in src/moves/mover.ts and said in
+// What the app's file list does with files (docs/design/standalone-app.md §13, A3b): Rename, Move to…, Copy to…, Delete, New folder, Undo.
+// What goes where is worked out in src/moves/plan.ts, done with its links in src/moves/mover.ts (bin.ts: deleted, copier.ts: copied) and said in
 // src/moves/words.ts; here is what is asked of the person, and which files, maps and notes of this device it is about.
 // One for each folder that is open: a go that is still running when another one is picked goes on in its own.
 
 import { inTurn } from '../../src/core/files';
 import type { LinkFormat } from '../../src/moves/links';
+import { type BinHost, type DeletePlan, type Deleted, deleteFiles, planDelete, takeBack } from '../../src/moves/bin';
+import { copyFiles } from '../../src/moves/copier';
 import { type Ask, type Done, Mover, type Plan } from '../../src/moves/mover';
-import { type Move, dirOf, mayNotGo, nameOf, nameProblem, planMove, planRename, type Refused, spelled } from '../../src/moves/plan';
-import { askWords, doneWords, leftWords, placeName } from '../../src/moves/words';
+import { type Found, type Move, dirOf, mayNotGo, nameOf, nameProblem, planCopy, planMove, planRename, type Refused, spelled } from '../../src/moves/plan';
+import { askDelete, askWords, backWords, copiedWords, deletedWords, doneWords, leftWords, placeName, stayedWords } from '../../src/moves/words';
 import type { PageFile } from '../../src/pagetree';
 import type { KeyValue } from '../../src/space/viewmemory';
+import { PageMarks } from '../../src/store/pagemarks';
 import type { MapStores } from '../../src/store/registry';
 import { openDialog } from '../../src/ui/dialog';
 import { openPicker } from '../../src/ui/picker';
@@ -17,7 +20,7 @@ import type { ShellFiles } from '../places';
 import { isSystem, type Item } from './tree';
 
 /** Files with this window's way to move them. */
-export type MovingFiles = ShellFiles & Required<Pick<ShellFiles, 'move'>>;
+export type MovingFiles = ShellFiles & Required<Pick<ShellFiles, 'move' | 'toTrash' | 'putBack' | 'copy'>>;
 export const canMove = (files: ShellFiles): files is MovingFiles => files.move !== undefined;
 
 export interface FileWorkHost {
@@ -32,6 +35,11 @@ export interface FileWorkHost {
   settle(): void;
   /** [m] is done: the tabs, the list and what is kept by path follow. */
   moved(m: Move): void;
+  /** A file or folder went (deleted), or is there again (that taken back). */
+  gone(g: Found): void;
+  back(g: Found): void;
+  /** Does the list show this file? */
+  shown(path: string): boolean;
   /** The list is read again. */
   rescan(): void;
   say(message: string, ms?: number, act?: { label: string; run: () => void }): void;
@@ -49,6 +57,8 @@ export class FileWork {
   /** Folders made for the last go, the innermost first: taken away again with it when nothing else is in them. */
   private made: string[] = [];
 
+  /** What Undo does when the last thing was a delete or a copy. */
+  private other: (() => Promise<void>) | null = null;
   /** What is asked of the person is about a new name, not a new place. */
   private renaming = false;
 
@@ -126,6 +136,13 @@ export class FileWork {
 
   /** Takes the last go back. */
   async undo(): Promise<void> {
+    const { other } = this;
+    if (other) {
+      this.other = null;
+      this.host.settle();
+      await this.told(other);
+      return;
+    }
     if (!this.mover.canUndo) { this.say('Nothing was moved or renamed that can be taken back.'); return; }
     this.host.settle();
     await this.told(async () => {
@@ -140,6 +157,133 @@ export class FileWork {
   private async unmake(folders: readonly string[]): Promise<void> {
     for (const dir of folders) await this.host.files.removeEmpty?.(dir).catch(() => false);
     if (folders.length > 0) this.host.rescan();
+  }
+
+  // ------------------------------------------------------------ deleting and copying
+
+  /** What Obsidian says of deleting in this folder: where files go ('instead': for good, which is not done here), and whether one file is asked about. */
+  private async deleting(): Promise<{ to: 'system' | 'trash' | 'instead'; asks: boolean }> {
+    let v: { trashOption?: unknown; promptDelete?: unknown } = {};
+    try { v = (JSON.parse(await this.host.files.read('.obsidian/app.json')) ?? {}) as typeof v; } catch { /* no vault: as Obsidian does when nothing is set */ }
+    const to = v.trashOption === 'local' ? 'trash' : v.trashOption === 'none' ? 'instead' : this.host.files.recycle ? 'system' : 'trash';
+    return { to, asks: v.promptDelete !== false };
+  }
+
+  private binHost(): BinHost {
+    const { files } = this.host;
+    return {
+      recycle: async (path) => (await files.recycle?.(path)) ?? false,
+      toTrash: (path) => files.toTrash(path),
+      putBack: (kept, path) => files.putBack(kept, path),
+      hold: (path, work) => this.mover.hold(path, work),
+      exists: (path) => files.exists(path),
+      gone: (g) => this.host.gone(g),
+      back: (g) => this.host.back(g),
+      places: (writes) => this.pageMarks([]).write(writes),
+    };
+  }
+
+  /** The Forma files' places and copies (store/pagemarks.ts); what it says goes into [said]. */
+  private pageMarks(said: string[]): PageMarks {
+    const { files } = this.host, stores = this.host.stores();
+    return new PageMarks({
+      stores,
+      made: {
+        create: async (path, bytes) => { if (await files.exists(path)) throw new Error('it is there already'); await files.writeBytes(path, bytes); },
+        discard: async (path) => { await files.toTrash(path); },
+      },
+      notice: (message) => { said.push(message.replace(/^Forma: /, '')); },
+    });
+  }
+
+  /** Everything there is, or an error: what a folder holds has to be known before it goes. */
+  private async everything(): Promise<readonly Item[]> {
+    const { items, more } = await this.host.files.walk(true);
+    if (more) throw new Error('There are too many files here to see what is in these');
+    return items;
+  }
+
+  /** [paths] are deleted, once the person said so; whether any went. */
+  async remove(paths: readonly string[]): Promise<boolean> {
+    if (paths.length === 0) return false;
+    const now = this.mover.follower();
+    this.host.settle();
+    let any = false;
+    await this.told(async () => {
+      const left: Refused[] = [];
+      const done = await this.mover.turn(async (): Promise<Deleted | null> => {
+        const { to, asks } = await this.deleting();
+        const plan = planDelete(paths.map(now), await this.everything(), await this.host.pages(), (path) => this.host.shown(path));
+        left.push(...plan.refused);
+        if (plan.goes.length === 0) return null;
+        if ((asks || plan.goes.length > 1 || plan.goes[0].dir) && !(await this.sureToDelete(plan, to))) return null;
+        return deleteFiles(plan, to === 'system', this.binHost());
+      });
+      if (done) {
+        left.push(...done.left);
+        any = done.gone.length > 0;
+        const back = done.gone.some((g) => g.kept !== null);
+        if (any) { this.mover.forget(); this.other = back ? () => this.undelete(done) : null; }
+        const words = deletedWords(done);
+        if (words) this.say(words, UNDO_SHOWN, back ? { label: 'Undo', run: () => void this.undo() } : undefined);
+      }
+      this.report(stayedWords(left, 'was not deleted'));
+    });
+    return any;
+  }
+
+  private sureToDelete(plan: DeletePlan, to: 'system' | 'trash' | 'instead'): Promise<boolean> {
+    this.quiet();
+    const { title, lines } = askDelete(plan, to);
+    return new Promise((resolve) => {
+      let sure = false;
+      this.dialog(title, lines, [{ label: 'Cancel' }, { label: 'Delete', main: true, run: () => { sure = true; } }], () => resolve(sure));
+    });
+  }
+
+  private async undelete(done: Deleted): Promise<void> {
+    const { back, left } = await this.mover.turn(() => takeBack(done, this.binHost()));
+    this.say(backWords(back) || 'Nothing was taken back.');
+    this.report(stayedWords(left, 'was not taken back'));
+  }
+
+  /** [paths] are copied into the folder [into]. */
+  async copy(paths: readonly string[], into: string): Promise<boolean> {
+    const now = this.mover.follower();
+    this.host.settle();
+    let made: Found[] = [];
+    await this.told(async () => {
+      const { files } = this.host, left: Refused[] = [];
+      await this.mover.turn(async () => {
+        const items = await this.everything(), plan = planCopy(paths.map(now), now(into), items, await this.host.pages());
+        left.push(...plan.refused);
+        const done = await copyFiles(plan.groups, items, (await this.rules()).format, {
+          read: (path) => files.read(path),
+          make: async (path, text) => { if (await files.exists(path)) throw new Error('there is already something at its new place'); await files.write(path, text); },
+          copy: (from, to) => files.copy(from, to),
+          mkdir: (path) => files.mkdir(path),
+          pages: async (pages, relink) => { const said: string[] = []; return (await this.pageMarks(said).copy({ files: [...pages], top: null, others: [] }, relink)) ? null : said.join(' ') || 'it could not be copied'; },
+        });
+        ({ made } = done);
+        left.push(...done.left);
+      });
+      if (made.length > 0) {
+        this.mover.forget();
+        this.other = () => this.uncopy(made);
+        this.keepTarget(into);
+        this.say(copiedWords(made, into), UNDO_SHOWN, { label: 'Undo', run: () => void this.undo() });
+      }
+      this.report(stayedWords(left, 'was not copied'));
+    });
+    return made.length > 0;
+  }
+
+  /** The copies go again: into .trash, as something may have been written in them since. */
+  private async uncopy(made: readonly Found[]): Promise<void> {
+    const plan: DeletePlan = { goes: [...made], refused: [], inside: 0, hidden: 0, subpages: 0, pages: [] };
+    const { gone, left } = await this.mover.turn(() => deleteFiles(plan, false, this.binHost()));
+    this.say(gone.length > 0 ? `${gone.length === 1 ? 'The copy is' : 'The copies are'} in .trash` : 'Nothing was taken back.');
+    this.report(stayedWords(left, 'was not taken back'));
   }
 
   /** The rest of what was cut off when the app was open last; the moves it was about. */
@@ -160,6 +304,7 @@ export class FileWork {
     this.renaming = renaming;
     this.made = [];
     const done = await this.mover.move(plan);
+    if (done && done.moved.length > 0) this.other = null;
     if (done) {
       const words = doneWords(done);
       if (words) this.say(words, UNDO_SHOWN, this.mover.canUndo ? { label: 'Undo', run: () => void this.undo() } : undefined);
@@ -240,17 +385,17 @@ export class FileWork {
     try { this.host.kept.set(TARGETS, JSON.stringify([dir, ...this.targets().filter((d) => d !== dir)].slice(0, TARGETS_KEPT))); } catch { /* not kept */ }
   }
 
-  /** Asks for a folder and moves [paths] there; [items]: what the list has. */
-  moveTo(paths: readonly string[], items: readonly Item[]): void {
+  /** Asks for a folder and moves [paths] there, or a copy of them; [items]: what the list has. */
+  moveTo(paths: readonly string[], items: readonly Item[], copy = false): void {
     const { doc } = this.host, now = this.mover.follower();
     interface Target { dir: string; make: boolean; recent: boolean }
     const inThem = (dir: string): boolean => paths.some((p) => dir === p || dir.startsWith(`${p}/`));
     const all = ['', ...items.filter((i) => i.dir && !isSystem(i.path) && mayNotGo(i.path, []) === null && !inThem(i.path)).map((i) => i.path).sort((a, b) => a.localeCompare(b))]
-      .filter((dir) => !paths.every((p) => dirOf(p) === dir));
+      .filter((dir) => copy || !paths.every((p) => dirOf(p) === dir));
     const recent = this.targets().filter((d) => all.includes(d));
     const row = (dir: string): Target => ({ dir, make: false, recent: recent.includes(dir) });
     openPicker<Target>(doc, {
-      placeholder: paths.length === 1 ? `Move ${nameOf(paths[0])} to…` : `Move ${paths.length} to…`,
+      placeholder: `${copy ? 'Copy' : 'Move'} ${paths.length === 1 ? nameOf(paths[0]) : paths.length} to…`,
       className: 'forma-search fw-palette fw-move-to',
       suggest: (q) => {
         const typed = spelled(q.trim().split('/').map((p) => p.trim()).filter(Boolean).join('/'), items), low = typed.toLowerCase();
@@ -265,11 +410,11 @@ export class FileWork {
         el.appendChild(doc.createElement('div')).textContent = t.make ? `New folder "${t.dir}"` : t.dir === '' ? placeName('').replace(/^t/, 'T') : t.dir;
         if (t.recent) { const hint = el.appendChild(doc.createElement('span')); hint.className = 'fw-hint'; hint.textContent = 'recent'; }
       },
-      onPick: (t) => void (t.make ? this.intoNew(paths.map(now), t.dir) : this.move(paths.map(now), now(t.dir))),
+      onPick: (t) => void (t.make ? this.intoNew(paths.map(now), t.dir, copy) : copy ? this.copy(paths.map(now), now(t.dir)) : this.move(paths.map(now), now(t.dir))),
     });
   }
 
-  private async intoNew(paths: readonly string[], dir: string): Promise<void> {
+  private async intoNew(paths: readonly string[], dir: string, copy: boolean): Promise<void> {
     const { files } = this.host;
     const made: string[] = [];
     try {
@@ -279,7 +424,7 @@ export class FileWork {
       this.say(`Could not make the folder: ${(e as Error).message}`);
       return;
     }
-    if (await this.move(paths, dir)) this.made = made;
+    if (await (copy ? this.copy(paths, dir) : this.move(paths, dir))) this.made = made;
     else await this.unmake(made);
   }
 }

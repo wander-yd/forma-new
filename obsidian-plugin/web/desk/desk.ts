@@ -27,6 +27,7 @@ import type { MapStores } from '../../src/store/registry';
 import { LookMemory } from '../../src/space/lookmemory';
 import { OutsideMoves } from '../../src/store/outsidemoves';
 import { ViewMemory } from '../../src/space/viewmemory';
+import { DELETE } from '../../src/menuitems';
 import { movedPath } from '../../src/store/saves';
 import type { FormaIndex } from '../../src/note/linkindex';
 import type { Place, ShellFiles } from '../places';
@@ -105,6 +106,7 @@ export class DeskApp extends WebApp {
       get canMove() { return canMove(); },
       rename: (path, typed) => this.work?.rename(path, typed) ?? Promise.resolve(null),
       move: (paths, into) => void this.work?.move(paths, into),
+      remove: (paths) => void this.work?.remove(paths),
       undo: () => void this.work?.undo(),
       say: (message) => this.notice(message),
     }, { text: `Trial ${WEB_VERSION}`, about: options.about ?? '' });
@@ -178,6 +180,9 @@ export class DeskApp extends WebApp {
       pages: () => index().pageFiles(),
       settle: () => { if (here()) this.settleScreens(); },
       moved: (m) => this.movedHere(m, stores(), vault, here()),
+      gone: (g) => this.goneHere(g, stores(), vault, here()),
+      back: (g) => void this.backHere(g, files, vault),
+      shown: (path) => this.fileList.shows(path),
       rescan: () => { if (here()) void this.scan(); },
       say: (message, ms, act) => { if (here()) this.notice(message, ms, act); },
     });
@@ -198,6 +203,31 @@ export class DeskApp extends WebApp {
       this.scanSoon();
     }
     vault.moved(m.from, m.to); // (last: the screens are told by it)
+  }
+
+  /** The app itself deleted [path]: its tabs are closed, and it is not taken for a file that another program moved. */
+  private goneHere({ path }: { path: string }, stores: MapStores, vault: WebVault, here: boolean): void {
+    const under = (p: string): boolean => movedPath(p, path, path) !== null;
+    const files = [...this.byPath.values()].filter((i) => !i.dir && under(i.path)).map((i) => i.path);
+    stores.deleted(path);
+    if (here) {
+      this.moves++;
+      for (const tab of [...this.tabs.all]) if (tab.path !== null && under(tab.path)) this.closeTab(tab.id);
+      this.byPath = new Map([...this.byPath].filter(([p]) => !under(p)));
+      this.fileList.setItems([...this.byPath.values()]);
+      this.scanSoon();
+    }
+    this.deleting = true;
+    try { for (const p of files.length > 0 ? files : [path]) vault.dropped(p); } finally { this.deleting = false; }
+  }
+
+  /** Files that go are deleted by the app itself just now. */
+  private deleting = false;
+
+  /** What was deleted is there again: a space that shows a note or a picture of it has that again. */
+  private async backHere({ path, dir }: { path: string; dir: boolean }, files: ShellFiles, vault: WebVault): Promise<void> {
+    const folders = dir ? (await files.walk(true).catch(() => ({ items: [] as Item[] }))).items.filter((i) => i.dir && movedPath(i.path, path, path) !== null).map((i) => i.path) : [dirOf(path)];
+    for (const f of folders) await vault.refresh(f).catch(() => {});
   }
 
   /** The file or folder [from] is [to] now: its tabs, and what this device keeps for it, go along. */
@@ -231,7 +261,7 @@ export class DeskApp extends WebApp {
   protected override outside(event: VaultEvent, path: string): void {
     if (event !== 'delete') { this.outsideMoves?.modified(path); super.outside(event, path); return; }
     this.byPath.delete(path); // (the list may be read only after this)
-    const maybe = this.outsideMoves?.deleted(path) ?? false;
+    const maybe = this.deleting ? false : this.outsideMoves?.deleted(path) ?? false;
     this.stores?.deleted(path, maybe);
     if (!maybe) this.forget(path);
   }
@@ -521,7 +551,7 @@ export class DeskApp extends WebApp {
     };
     const { files } = this;
     return {
-      ...(files?.rename ? { fileOps: { rename: files.rename, folders: () => [...this.byPath.values()].filter((i) => i.dir).map((i) => i.path) } } : {}),
+      ...(files?.rename ? { fileOps: { rename: files.rename, ...(this.work ? { remove: (path: string) => this.work!.remove([path]) } : {}), folders: () => [...this.byPath.values()].filter((i) => i.dir).map((i) => i.path) } } : {}),
       visited: (id, title) => { if (pane.shown) new RecentPlaces(this.kept).visit({ path: pane.shown.path, id, title }); },
       tab: {
         name: () => this.tabOfPane(pane)?.name ?? '',
@@ -626,6 +656,8 @@ export class DeskApp extends WebApp {
       if (items.length > 0) items.push({ separator: true });
       if (picked.length === 1) items.push({ title: 'Rename', icon: 'pencil', hint: 'F2', onClick: () => this.fileList.rename(now(on.path)) });
       items.push({ title: goes.length === 1 ? 'Move to…' : `Move ${goes.length} to…`, icon: 'folder-input', onClick: () => this.work?.moveTo(goes.map(now), [...this.byPath.values()]) });
+      items.push({ title: 'Copy to…', icon: 'copy', onClick: () => this.work?.moveTo(goes.map(now), [...this.byPath.values()], true) });
+      items.push({ title: goes.length === 1 ? DELETE.title : `Delete ${goes.length}`, icon: DELETE.icon, hint: 'Delete', onClick: () => void this.work?.remove(goes.map(now)) });
     }
     if (picked.length === 1 && files.showInFolder) {
       items.push({ title: 'Show in folder', icon: 'folder-open', onClick: () => void files.showInFolder!(now(on.path)).catch((e: Error) => this.notice(e.message)) });

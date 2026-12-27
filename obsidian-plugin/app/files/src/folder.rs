@@ -14,6 +14,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use crate::bin;
+
 /// How long a file that another program has open is waited for before a write fails (it is tried again later by the page).
 /// All of it together stays well under turns::STALE, or the turn could be taken away in the middle of the write.
 const BUSY: [u64; 7] = [10, 20, 50, 100, 200, 300, 400];
@@ -56,6 +58,9 @@ pub struct Walked {
 
 /// So many files and folders are listed at most.
 const LISTED: usize = 50_000;
+
+/// Obsidian's own trash folder.
+const TRASH: &str = ".trash";
 
 /// What another program may be asked to open: documents, pictures, sound and video. Anything else (a program, a script, a
 /// shortcut, a document with macros) is only shown in its folder, never started by a press in the list.
@@ -310,37 +315,89 @@ impl Folder {
         Ok(if up.is_empty() { self.root.clone() } else { self.at(up, true)? }.join(name))
     }
 
-    /// Moves the file at `path` to the folder .trash at the top (Obsidian's own trash folder), where it can be found again.
-    /// Nothing happens when it is not there.
-    pub fn trash(&self, path: &str) -> Result<()> {
-        let from = self.at(path, true)?;
-        match fs::metadata(&from) {
-            Ok(m) if m.is_file() => {}
-            Ok(_) => return Err(format!("{path} is not a file")),
-            Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(told(path, e)),
-        }
-        let trash = self.root.join(".trash");
+    /// Moves the file or folder at `path` to the folder .trash at the top (Obsidian's own trash folder), where it can be found
+    /// again: where it is there. Nothing happens when it is not there (None). Nothing in the trash is ever replaced.
+    pub fn trash(&self, path: &str) -> Result<Option<String>> {
+        let Some(from) = self.goes(path)? else { return Ok(None) };
+        let trash = self.root.join(TRASH);
         fs::create_dir_all(&trash).map_err(|e| told(path, e))?;
         if !fs::canonicalize(&trash).is_ok_and(|t| t.starts_with(&self.root)) {
             return Err("The .trash folder is somewhere else".into());
         }
         let name = path.rsplit('/').next().unwrap_or(path);
-        let (stem, ext) = match name.rfind('.') { Some(i) if i > 0 => name.split_at(i), _ => (name, "") };
+        let (stem, ext) = match name.rfind('.') { Some(i) if i > 0 && from.is_file() => name.split_at(i), _ => (name, "") };
         for n in 0..10_000 {
-            let to = trash.join(if n == 0 { name.to_string() } else { format!("{stem} {n}{ext}") });
-            // The name is taken first (it fails when there is such a file), so that nothing in the trash is ever replaced.
-            match fs::OpenOptions::new().write(true).create_new(true).open(&to) {
-                Ok(f) => drop(f),
-                Err(_) if to.exists() => continue,
+            let there = if n == 0 { name.to_string() } else { format!("{stem} {n}{ext}") };
+            let to = trash.join(&there);
+            if fs::symlink_metadata(&to).is_ok() {
+                continue;
+            }
+            match busy(|| move_to(&from, &to)) {
+                Ok(()) => return Ok(Some(format!("{TRASH}/{there}"))),
+                Err(_) if from.exists() && fs::symlink_metadata(&to).is_ok() => continue, // (another program took the name just now)
                 Err(e) => return Err(told(path, e)),
             }
-            return busy(|| fs::rename(&from, &to)).map_err(|e| {
-                let _ = fs::remove_file(&to); // (still the empty one made above)
-                told(path, e)
-            });
         }
         Err(format!("{path}: the trash is full of files with that name"))
+    }
+
+    /// Moves the file or folder at `path` to the recycle bin of the computer. False: that takes none from here (bin.rs), and it
+    /// is where it was.
+    pub fn recycle(&self, path: &str) -> Result<bool> {
+        match self.goes(path)? {
+            Some(from) => bin::recycle(&from).map_err(|e| format!("{path}: {e}")),
+            None => Ok(true),
+        }
+    }
+
+    /// Where the file or folder is that is to go; None when there is none. Never the folder itself, never what a link leads to.
+    fn goes(&self, path: &str) -> Result<Option<PathBuf>> {
+        let at = self.spot(path)?;
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.file_type().is_symlink() => Err(format!("{path} is a link to another place")),
+            Ok(_) => Ok(Some(at)),
+            Err(e) if gone(&e) && self.root.is_dir() => Ok(None),
+            Err(e) => Err(told(path, e)),
+        }
+    }
+
+    /// Takes `kept`, where trash() put it, out of there again: to `to`, whose folder is made anew when it went. Never over anything.
+    pub fn put_back(&self, kept: &str, to: &str) -> Result<()> {
+        let name = kept.strip_prefix(TRASH).and_then(|n| n.strip_prefix('/')).filter(|n| named(n, true) && !n.contains('/')).ok_or_else(|| format!("not in the trash: {kept}"))?;
+        let trash = fs::canonicalize(self.root.join(TRASH)).ok().filter(|t| t.starts_with(&self.root)).ok_or("The .trash folder is not there")?;
+        let old = trash.join(name);
+        if fs::symlink_metadata(&old).map_err(|e| told(kept, e))?.file_type().is_symlink() {
+            return Err(format!("{kept} is a link to another place"));
+        }
+        if let Some((up, _)) = to.rsplit_once('/') {
+            self.mkdir(up)?;
+        }
+        let new = self.spot(to)?;
+        if fs::symlink_metadata(&new).is_ok() {
+            return Err(format!("There is already something at {to}"));
+        }
+        busy(|| move_to(&old, &new)).map_err(|e| told(to, e))
+    }
+
+    /// A copy of the file `from` at `to`, whole or not at all, whose folder is made. Never over anything.
+    pub fn copy(&self, from: &str, to: &str) -> Result<()> {
+        let old = self.at(from, false)?;
+        if !fs::metadata(&old).map_err(|e| told(from, e))?.is_file() {
+            return Err(format!("{from} is not a file"));
+        }
+        if let Some((up, _)) = to.rsplit_once('/') {
+            self.mkdir(up)?;
+        }
+        let new = self.spot(to)?;
+        if fs::symlink_metadata(&new).is_ok() {
+            return Err(format!("There is already something at {to}"));
+        }
+        let part = new.with_file_name(format!("{TEMP}{}.tmp", uuid::Uuid::new_v4()));
+        let done = busy(|| whole(&old, &part)).and_then(|()| busy(|| move_to(&part, &new)));
+        if done.is_err() {
+            let _ = fs::remove_file(&part);
+        }
+        done.map_err(|e| told(to, e))
     }
 
     /// Where `path` is on the disk. An error when it is no plain path from the top, or leads out of the folder over a link.
@@ -402,6 +459,16 @@ fn put(at: &Path, data: &[u8]) -> std::io::Result<()> {
         return Err(std::io::Error::other("the disk did not take all of it"));
     }
     Ok(())
+}
+
+/// Copies the bytes of `old` to the new file `new`, flushed to the disk.
+fn whole(old: &Path, new: &Path) -> std::io::Result<()> {
+    let mut from = fs::File::open(old)?;
+    let mut to = fs::OpenOptions::new().write(true).create_new(true).open(new)?;
+    if std::io::copy(&mut from, &mut to)? != from.metadata()?.len() {
+        return Err(std::io::Error::other("the file changed while it was copied"));
+    }
+    to.sync_all()
 }
 
 /// Renames `old` to `new` in one step that fails when there is something at `new` (std's own takes its place).
