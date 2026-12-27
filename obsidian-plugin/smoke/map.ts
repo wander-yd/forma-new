@@ -2126,7 +2126,9 @@ const map = {
   /** A made-up book at Attachments/[name], read by the real reader over the right of the space, as its tab beside it would be. */
   async bookBeside(name: string, marking = false): Promise<void> {
     const words = (n: number): string => page(`<h1>Chapter ${n}</h1>${Array.from({ length: 60 }, (_, i) => `<p id="p${n}-${i}">${n}-${i} The keeper counted the waves.</p>`).join('')}`);
-    const bytes = makeBook({ title: 'Sea', files: { 'c1.xhtml': words(1), 'c2.xhtml': words(2) } });
+    // (With [marking]: a picture with words for it before those of chapter 2, which a link back must not count.)
+    const second = marking ? words(2).replace('<h1>', '<img src="dot.png" alt="Map of the island and its harbour"/><h1>') : words(2);
+    const bytes = makeBook({ title: 'Sea', files: { 'c1.xhtml': words(1), 'c2.xhtml': second, 'dot.png': DOT } });
     vault.files.set(`Attachments/${name}`, bytes);
     const el = document.createElement('div');
     el.style.cssText = 'position:fixed;right:0;top:0;width:420px;height:600px;z-index:1000;background:#fff';

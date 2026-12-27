@@ -122,6 +122,17 @@ export async function bookQuoteChecks({ part, open, same, ok }) {
     };
     await mark('p2-2', 'mark-green');
     await mark('p2-4', 'mark-yellow');
+    // Where the reader itself says the first of them is: the link a copy of those words carries.
+    await page.evaluate(() => {
+      document.addEventListener('copy', (e) => { window.copied = e.clipboardData.getData('text/plain'); });
+      const r = document.createRange();
+      r.selectNodeContents(document.querySelector('[data-place="p2-2"]').firstChild);
+      getSelection().removeAllRanges();
+      getSelection().addRange(r);
+    });
+    await page.keyboard.press('Control+c');
+    const reader = /&at=([\d.]+)/.exec(await page.evaluate(() => window.copied ?? ''))[1];
+    await page.evaluate(() => getSelection().removeAllRanges());
     await page.locator('[data-book="contents"]').click();
     await page.locator('[data-book="tab-highlights"]').click();
 
@@ -142,6 +153,7 @@ export async function bookQuoteChecks({ part, open, same, ok }) {
     const lines = (await textOf(one)).split('\n');
     same(lines[0], '<mark class="hl-green">2-2 The keeper counted the waves.</mark>', 'the words in their colour');
     ok(LINK.test(lines.at(-1)), `and under them the link to their chapter (${lines.at(-1)})`);
+    same(/&at=([\d.]+)/.exec(lines.at(-1))[1], reader, 'to the very place the reader names, a picture before it or not');
     const box = await m((i) => map.noteBox(i), one);
     ok(Math.abs(box.left - spot.x) < 30 && Math.abs(box.top - spot.y) < 30, `where it was let go (${JSON.stringify(box)})`);
 

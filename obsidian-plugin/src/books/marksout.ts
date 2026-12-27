@@ -30,10 +30,13 @@ export function marksOut(book: Book, doc: () => Document, nameOf: (chapter: numb
   /** Reads the highlights, drawing each chapter once; null: it is damaged. */
   const reader = (): ((shown: Shown) => MarkQuote) => {
     const pages = new Map<number, HTMLElement | null>();
+    // (A document of its own: what is drawn in it loads nothing. A picture the reader shows must be a picture here too:
+    // one that is not there is drawn as its words, which a link's place would count.)
+    const aside = doc().implementation.createHTMLDocument('');
     const pageOf = (chapter: number): HTMLElement | null => {
       let page = pages.get(chapter);
       if (page === undefined) {
-        try { page = drawChapter(doc(), book.chapter(chapter), { picture: () => null, follow: () => {} }); } catch { page = null; }
+        try { page = drawChapter(aside, book.chapter(chapter), { picture: (path) => (book.picture(path) ? 'blob:aside' : null), follow: () => {} }); } catch { page = null; }
         pages.set(chapter, page);
       }
       return page;

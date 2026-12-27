@@ -68,15 +68,20 @@ let lastSpace: XmindView | null = null;
 
 /** A note box of [words] on a Forma space: the one used last, else one in sight, which is brought to the front. */
 async function toSpace(app: App, words: string): Promise<void> {
-  const open = viewsOf(app.workspace.getLeavesOfType(VIEW_TYPE), XmindView).filter((v) => v.hasFile);
-  const view = open.find((v) => v === lastSpace) ?? open.find((v) => v.contentEl.clientWidth > 0) ?? open[0];
-  if (view && view.contentEl.clientWidth === 0) {
-    // (Behind another tab: it has no size to place a note box in until it shows.)
-    await app.workspace.revealLeaf(view.leaf);
-    await new Promise((r) => window.setTimeout(r, 100));
+  const ws = app.workspace, leaves = ws.getLeavesOfType(VIEW_TYPE);
+  const open = viewsOf(leaves, XmindView).filter((v) => v.screen.bars.takesWords);
+  let view = open.find((v) => v === lastSpace) ?? open.find((v) => v.contentEl.clientWidth > 0) ?? open[0];
+  // (Behind another tab it has no size to place a note box in; after a restart it is not even loaded until it shows.)
+  const hidden = view ? (view.contentEl.clientWidth === 0 ? view.leaf : undefined) : leaves.find((l) => !(l.view instanceof XmindView));
+  if (hidden) {
+    await ws.revealLeaf(hidden);
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => window.setTimeout(r, 100));
+      if (hidden.view instanceof XmindView && hidden.view.screen.bars.takesWords) { view = hidden.view; break; }
+    }
   }
   if (view?.dropWords(words)) new Notice(`Forma: your highlights are on ${view.file!.basename}.`);
-  else new Notice('Forma: open a Forma space, then press "Put all on the space" again.');
+  else new Notice('Forma: open a Forma space that can be changed, then press "Put all on the space" again.');
 }
 
 export class XmindView extends FileView {
