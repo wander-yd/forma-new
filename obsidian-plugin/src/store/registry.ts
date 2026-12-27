@@ -36,6 +36,8 @@ export class MapStores {
   private readonly entries = new Map<string, Entry>();
   /** Stores whose file was deleted while views still hold them: a file made again at that path brings them back. */
   private readonly gone = new Map<string, Entry>();
+  /** Files that went and may only have been moved by another program: their stores are kept until that is known (A3). */
+  private readonly kept = new Map<string, MapStore>();
   /** Renames Forma is making now ("from\u0000to"): the vault's event for one of them is not a rename by hand (PG2). */
   private readonly own = new Set<string>();
   /** The .md files the open maps show, one of each for all of them (EM2). */
@@ -263,9 +265,19 @@ export class MapStores {
     }
   }
 
-  /** The file (or a folder holding it) was deleted: its store saves nothing more (a save would make the file again). */
-  deleted(path: string): void {
+  /**
+   * The file (or a folder holding it) was deleted: its store saves nothing more (a save would make the file again).
+   * [maybeMoved]: another program may only have moved it (store/outsidemoves.ts): what is changed in the map now is kept,
+   * also when its view closes, until movedOutside() says where the file is or notMoved() that it was not moved.
+   */
+  deleted(path: string, maybeMoved = false): void {
     this.md.deleted(path);
+    const entry = maybeMoved ? this.entries.get(path) : undefined;
+    if (entry?.store && entry.saver instanceof FileSaver && entry.holds > 0 && !this.kept.has(path)) {
+      entry.holds++;
+      entry.saver.mayComeBack = true;
+      this.kept.set(path, entry.store);
+    }
     for (const [p, entry] of [...this.entries]) {
       if (p !== path && !p.startsWith(`${path}/`)) continue;
       entry.saver.closed = true;
@@ -274,6 +286,35 @@ export class MapStores {
       else letGo(entry);
     }
   }
+
+  /** The file [from], deleted a moment ago, is the file [to]: another program moved it. Its open map goes on there. */
+  movedOutside(from: string, to: string): void {
+    const entry = this.gone.get(from);
+    // (Opened at its new place already: that one goes on, and has what the file has.)
+    if (entry && !entry.store) this.gone.delete(from); // (it went while it was being read: it is read anew at its new place)
+    else if (entry && !this.entries.has(to) && !this.entries.has(from) && entry.saver instanceof FileSaver) {
+      this.gone.delete(from);
+      entry.saver.reopen();
+      this.entries.set(from, entry);
+    }
+    this.rename(from, to);
+    this.entries.get(to)?.store?.check(); // what was changed while the file was away is saved there
+    this.letKept(from);
+  }
+
+  /** The file [path], deleted a while ago, was not moved: it is nowhere, or at its own place again. */
+  notMoved(path: string): void { this.letKept(path); }
+
+  private letKept(path: string): void {
+    const store = this.kept.get(path);
+    if (!store) return;
+    this.kept.delete(path);
+    if (store.saver instanceof FileSaver) store.saver.notComing();
+    this.release(store);
+  }
+
+  /** The id of the central Node of the map open at [path]; null when it is not open. */
+  rootIdOf(path: string): string | null { return this.entries.get(path)?.store?.doc.sheets[0]?.rootTopic?.id ?? null; }
 
   /**
    * Writes every save that waits for the next frame now (Q2): the app is going to the background, losing focus or

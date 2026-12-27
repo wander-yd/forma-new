@@ -131,6 +131,9 @@ export class PlannerView extends ItemView {
   getDisplayText(): string { return 'Daywheel'; }
   getIcon(): string { return 'clock'; }
 
+  /** The master map is another file now (no event of the vault says so). */
+  masterMoved(): void { void this.levels?.refresh(); }
+
   async onOpen(): Promise<void> {
     const shown = new Set<() => void>();
     const show = () => { shown.forEach((f) => f()); void this.levels?.refresh(); };

@@ -45,6 +45,8 @@ export class FileSaver implements Saver {
   private waiting = false;
   /** The person was told that the file is gone and an edit is not saved. */
   private toldClosed = false;
+  /** The file is gone, but another program may only have moved it: an edit not saved is told when that is known (notComing). */
+  mayComeBack = false;
   private readonly tell: (path: string, message: string) => void;
   private readonly now: () => Date;
   private readonly newId: () => string;
@@ -169,8 +171,15 @@ export class FileSaver implements Saver {
   private notSaved(): void {
     this.failed++;
     this.file.unsaved = true;
+    if (this.mayComeBack) return;
     if (!this.toldClosed) this.tell(this.path, `${this.path} was deleted, so this change is not saved`);
     this.toldClosed = true;
+  }
+
+  /** Whether the file was only moved is known now: when it was not, an edit made since is lost, and that is said. */
+  notComing(): void {
+    this.mayComeBack = false;
+    if (this.closed && this.file.unsaved) this.notSaved();
   }
 
   /** The map as it is now is written by whoever calls this: the saves waiting from before have older ones, and are dropped. */
@@ -218,6 +227,7 @@ export class FileSaver implements Saver {
   reopen(): void {
     this.closed = false;
     this.toldClosed = false;
+    this.mayComeBack = false;
   }
 
   typingEnded(): void {
