@@ -20,6 +20,9 @@ import { FreeFiles } from '../space/objects/files';
 import { NotePictures } from '../mapview/notepictures';
 import { PictureViewer } from '../ui/pictureview';
 import { PdfView } from '../ui/pdfview';
+import { SheetView } from '../ui/sheetview';
+import { sheetCopy, sheetCopyWords } from '../attach/sheetcopy';
+import { copyNoteText } from '../viewclipboard';
 import { bottomBarRoom } from '../mapview/notepage';
 import { PdfPageMemory } from '../attach/pdfmemory';
 import { SheetMemory } from '../attach/sheetmemory';
@@ -203,6 +206,18 @@ export class ScreenObjects {
     room: () => bottomBarRoom(this.s.contentEl),
   });
 
+  /** A sheet of an Excel or CSV file full screen (ui/sheetview.ts). */
+  readonly sheetView = new SheetView(this.s.contentEl, {
+    phone: () => this.s.shell.platform.isPhone,
+    icon: (el, name) => this.s.shell.platform.icon(el, name),
+    room: () => bottomBarRoom(this.s.contentEl),
+    copy: (table) => {
+      const copy = sheetCopy(table), say = (words: string): void => { this.s.shell.platform.notice(words); };
+      if (!copy) { say('Forma: this sheet is empty.'); return; }
+      void copyNoteText(copy.written).then((done) => say(done ? sheetCopyWords(copy) : 'Forma: could not copy.'));
+    },
+  });
+
   /** What the pages of PDFs need of the screen: the free files', and the ones written in texts (screen/pdfnotes.ts). */
   pdfSurface(): PdfSurface {
     const s = this.s;
@@ -251,6 +266,7 @@ export class ScreenObjects {
     show: (src, alt, crop, id) => { if (!this.s.shell.platform.isPhone || !this.s.screenPictures.openOnPhone(id)) this.viewer.open(src, alt, crop); },
     play: (card) => { this.s.playCard(card); },
     read: (reading) => this.pdfView.open(reading),
+    readSheet: (reading) => this.sheetView.open(reading),
     openFile: (target) => this.s.openInVault(target, true),
     vaultPath: (target) => this.s.pictures.path(target),
     openPath: (path) => { if (this.s.host.viewOnly) this.s.shell.platform.notice(NOT_SHARED); else this.s.vaultPlatform.links.open({ path }, true); },

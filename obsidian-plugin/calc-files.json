@@ -20,6 +20,7 @@
     "src/attach/putback.ts",
     "src/attach/resize.ts",
     "src/attach/richcopy.ts",
+    "src/attach/sheetcopy.ts",
     "src/attach/sheetgrid.ts",
     "src/attach/sheetline.ts",
     "src/attach/sheetmemory.ts",

@@ -1,4 +1,5 @@
 // The bar under a PDF's page (docs/design/read-pdf.md, R2): ‹ 3 / 12 ›, and a press on the numbers takes a page to go to.
+// Under a sheet (tables-and-excel.md E3) it is only the full screen button.
 // The bar of a page on the map has a button for full screen; the full screen (pdfview.ts) has the same bar without it.
 // It looks like the bar of a picture (picturebar.ts) and lies over the pane, so its size does not follow the zoom; a
 // press on it is never the map's. This file is only the bar: where it is and what turns are the caller's (screen/pdfbar.ts).
@@ -93,7 +94,20 @@ export class PageBar {
     if (go && Number.isInteger(n) && n > 0) this.ends.go(n);
   }
 
+  /** Only the button to full screen: what it is under has no pages (a sheet). */
+  only(): void {
+    this.endTyping(false);
+    this.pages(false);
+    this.dom.hidden = false;
+  }
+
+  private pages(on: boolean): void {
+    for (const el of [this.back, this.where, this.on, this.dom.querySelector<HTMLElement>('.fn-page-line')]) if (el) el.hidden = !on;
+    this.dom.setAttribute('aria-label', on ? 'PDF pages' : 'Sheet');
+  }
+
   show(page: number, pages: number): void {
+    this.pages(true);
     this.page = page;
     this.where.textContent = `${page} / ${pages}`;
     this.back.disabled = page <= 1;

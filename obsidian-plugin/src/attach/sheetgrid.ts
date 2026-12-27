@@ -88,3 +88,33 @@ export function tabsShown(names: readonly string[], current: number, room: numbe
   }
   return { from, to: Math.max(to, current + 1), more: true };
 }
+
+/** The letters Excel names the column at [at] (0 = A) by: A … Z, AA … */
+export function colName(at: number): string {
+  let name = '';
+  for (let n = at + 1; n > 0; n = Math.floor((n - 1) / 26)) name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+  return name;
+}
+
+/** Where each column of [widths] starts, and after them where the last one ends. */
+export function colStarts(widths: readonly number[]): number[] {
+  const starts = [0];
+  for (const w of widths) starts.push(starts[starts.length - 1] + w);
+  return starts;
+}
+
+/** The columns or rows (by their [starts], colStarts) that are in [size] px from [from]: [first, after the last). */
+export function inSight(starts: readonly number[], from: number, size: number): { from: number; to: number } {
+  const count = starts.length - 1;
+  // The last one that starts at or before [at].
+  const at = (x: number): number => {
+    let lo = 0, hi = count;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= x) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  };
+  const first = Math.min(at(Math.max(0, from)), Math.max(0, count - 1));
+  return { from: first, to: Math.min(count, at(Math.max(0, from + size)) + 1) };
+}
