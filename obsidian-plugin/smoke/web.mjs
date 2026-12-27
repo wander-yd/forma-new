@@ -436,6 +436,19 @@ await part('web app window: small slips while moving files', async () => {
   await drag(row('Untitled'), row('Plans'));
   await until(page, () => document.querySelector('.fw-tab.is-front').title === 'Plans/Holiday.forma', null, 'app: a page whose title is being typed goes with that name');
   same([await page.locator('.fw-ask').count(), await page.evaluate(() => web.exists('Holiday.forma'))], [0, false], 'app: without a word, and once');
+
+  // A line picked while a title is being typed: the keys are the list's then, or Ctrl+X would cut a Node.
+  await row('Home').click();
+  await until(page, () => web.drawn().includes('H1'), null, 'app: the other space');
+  const h = await page.evaluate(() => web.point('H1'));
+  await page.mouse.click(h.x, h.y);
+  await wait(450);
+  await page.keyboard.press('Tab');
+  await editorOpen(page);
+  await page.keyboard.type('Kept');
+  await page.locator('.fw-row', { hasText: 'Holiday' }).first().click({ modifiers: ['Control'] });
+  await page.keyboard.press('Control+x');
+  ok(await page.locator('.fw-row.is-cut').count() > 0 && await page.evaluate(() => web.drawn().includes('Kept')), 'app: Ctrl+X after a Ctrl+click is for the files');
   await page.close();
 });
 

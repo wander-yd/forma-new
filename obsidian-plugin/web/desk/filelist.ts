@@ -242,6 +242,8 @@ export class FileList {
       if (this.dragged) return;
       const keys = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey };
       this.sel = pressed(this.sel, this.rows, r.path, keys);
+      // Where words were being typed on a map, the map took the keys back as that ended, and Ctrl+X would be for a Node.
+      if (keys.ctrl || keys.shift || folder) this.list.focus({ preventScroll: true });
       if (keys.ctrl || keys.shift) { this.draw(); return; }
       if (folder) { this.toggle(r.path); return; }
       this.draw();
