@@ -38,6 +38,9 @@ import { registerCommands } from './src/obsidian/commands';
 import { FormaKeys } from './src/obsidian/keys';
 import { obsidianKeys } from './src/obsidian/keysettings';
 import type { SavedKeys } from './src/formakeys';
+import { MasterMap } from './src/mastermap';
+import { MovedTabs } from './src/obsidian/movedtabs';
+import { OutsideMoves } from './src/store/outsidemoves';
 import { followCapture, parsePrefs } from './src/prefs';
 import { setLinkTitles } from './src/linktitle';
 import { oldRootTitle, rootTitle } from './src/store/rootname';
@@ -46,6 +49,7 @@ import { obsidianCopyHost } from './src/obsidian/searchcopy';
 import { NavigatorLink, type NavigatorApi } from './src/obsidian/navigator';
 import { PageMarks } from './src/store/pagemarks';
 import { restAWhile, sharedVaultIndex } from './src/vault/linkfiles';
+import type { FormaIndex } from './src/note/linkindex';
 import { obsidianLinks, obsidianVault } from './src/obsidian/vault';
 import { shareWire } from './src/obsidian/sharewire';
 import { ShareDesk } from './src/sharing/desk';
@@ -66,6 +70,8 @@ const later = (ms: number): Promise<void> => new Promise((done) => { window.setT
 export default class FormaPlugin extends Plugin implements PlannerHost, SettingsHost, CaptureHost {
   /** The master map quick capture puts things in (vault path; '' = not picked yet). */
   captureMap = '';
+  /** The id of its central Node ('' = not known yet). */
+  captureMapId = '';
   /** A Forma file is renamed after its central Node (docs/design/file-name-follows-root.md, FN13). */
   fileFollowsRoot = true;
   /** Every .forma save also writes a read-only Markdown outline for Obsidian's search (src/search/copies.ts). */
@@ -150,7 +156,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   /** Forma's items in Notebook Navigator's own menus, when that plugin is there (docs/design/page-tree.md, PT7). */
   private readonly navigator = new NavigatorLink({
     api: () => (this.app as unknown as { plugins?: { plugins?: Record<string, { api?: NavigatorApi } | undefined> } }).plugins?.plugins?.['notebook-navigator']?.api,
-    files: () => sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile).pageFiles(),
+    files: () => this.index().pageFiles(),
     write: (writes) => new PageMarks({
       stores: { open: (path) => this.stores.openWhole(path), release: (store) => this.stores.release(store) },
       files: new ObsidianFiles(this.app.vault, this.app.fileManager),
@@ -169,7 +175,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       files: new ObsidianFiles(this.app.vault),
       vault: obsidianVault(this.app),
       links: obsidianLinks(this.app, () => null),
-      index: { fileOf: (file, id, here) => sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile).fileOf(file, id, here) },
+      index: { fileOf: (file, id, here) => this.index().fileOf(file, id, here) },
     }),
     readBytes: (path) => new ObsidianFiles(this.app.vault).readBytes(path),
     picture: sharedPicture,
@@ -237,10 +243,27 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   }
 
   async saveCaptureMap(path: string): Promise<void> {
+    await this.keepCaptureMap(path, '');
+    await this.findCaptureMap(); // (its central Node's id)
+  }
+  private async keepCaptureMap(path: string, id: string): Promise<void> {
     this.captureMap = path;
-    await this.store({ captureMap: path });
+    this.captureMapId = id;
+    await this.store({ captureMap: path, captureMapId: id });
     this.settingsTab?.refresh();
   }
+  private readonly master = new MasterMap({
+    now: () => ({ path: this.captureMap, id: this.captureMapId }),
+    keep: (path, id) => this.keepCaptureMap(path, id),
+    exists: (path) => this.app.vault.getFileByPath(path) !== null,
+    idOf: async (path) => (await this.index().peekOf(path))?.id ?? null,
+    find: (id) => this.index().rootFile(id),
+    tell: (message) => { new Notice(`Forma: ${message}`, 10000); },
+  });
+  async findCaptureMap(): Promise<void> { await this.master.check().catch(() => {}); }
+
+  /** The one index of the vault's Forma files. */
+  private index(): FormaIndex { return sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile); }
 
   async saveFileFollowsRoot(on: boolean): Promise<void> {
     this.fileFollowsRoot = on;
@@ -354,24 +377,48 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     }
     this.registerView(OUTLINE_VIEW, (leaf) => new OutlineView(leaf));
     // A map renamed or deleted in the vault: its open document follows (or stops saving, so the file is not made again).
+    const renamed = (from: string, to: string, folder = false): void => {
+      looks.renamed(from, to);
+      pdfAt.renamed(from, to);
+      this.pdfReads.renamed(from, to);
+      recent.renamed(from, to);
+      this.sharing.renamed(from, to);
+      this.copies.renamed(from, to, folder);
+      // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
+      const capture = followCapture(this.captureMap, from, to);
+      if (capture !== this.captureMap) void this.keepCaptureMap(capture, this.captureMapId);
+    };
+    const forget = (path: string): void => {
+      looks.deleted(path);
+      pdfAt.deleted(path);
+      this.pdfReads.deleted(path);
+      recent.deleted(path);
+    };
+    // Moved by another program, of which the vault only says that a file went and one came (A3).
+    const tabs = new MovedTabs(this.app, VIEW_TYPE);
+    const moves = new OutsideMoves({
+      knownId: (path) => this.stores.rootIdOf(path) ?? this.index().rootNow(path) ?? (path === this.captureMap && this.captureMapId !== '' ? this.captureMapId : null),
+      readId: async (path) => (await this.index().peekOf(path))?.id ?? null,
+      exists: (path) => this.app.vault.getFileByPath(path) !== null,
+      moved: (from, to) => {
+        this.stores.movedOutside(from, to);
+        renamed(from, to);
+        void tabs.moved(from, to);
+      },
+      back: (path) => { this.stores.notMoved(path); tabs.forget(path); },
+      gone: (path) => { this.stores.notMoved(path); tabs.forget(path); forget(path); },
+      wait: later,
+      now: () => Date.now(),
+    });
     this.registerEvent(this.app.vault.on('rename', (file, old) => {
       this.stores.rename(old, file.path);
-      looks.renamed(old, file.path);
-      pdfAt.renamed(old, file.path);
-      this.pdfReads.renamed(old, file.path);
-      recent.renamed(old, file.path);
-      this.sharing.renamed(old, file.path);
-      this.copies.renamed(old, file.path, file instanceof TFolder);
-      // The master map (or a folder holding it) renamed, by hand or by Forma: quick capture keeps finding it (FN15).
-      const capture = followCapture(this.captureMap, old, file.path);
-      if (capture !== this.captureMap) void this.saveCaptureMap(capture);
+      moves.renamed(old, file.path);
+      renamed(old, file.path, file instanceof TFolder);
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
-      this.stores.deleted(file.path);
-      looks.deleted(file.path);
-      pdfAt.deleted(file.path);
-      this.pdfReads.deleted(file.path);
-      recent.deleted(file.path);
+      const maybeMoved = file instanceof TFile && moves.deleted(file.path);
+      if (maybeMoved) tabs.left(file.path); else forget(file.path);
+      this.stores.deleted(file.path, maybeMoved);
       this.sharing.changed(file.path);
       this.copies.deleted(file.path, file instanceof TFolder);
       if (file instanceof TFile) this.putBack.deleted(file.path, { size: file.stat.size, mtime: file.stat.mtime });
@@ -383,8 +430,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       this.app.workspace.onLayoutReady(() => void this.putBack.opened(file.path));
     }));
     // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
-    this.registerEvent(this.app.vault.on('modify', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); this.sharing.changed(file.path); }));
-    this.registerEvent(this.app.vault.on('create', (file) => { this.stores.changedOutside(file.path); this.copies.changed(file.path); this.sharing.changed(file.path); }));
+    this.registerEvent(this.app.vault.on('modify', (file) => { moves.modified(file.path); this.stores.changedOutside(file.path); this.copies.changed(file.path); this.sharing.changed(file.path); }));
+    this.registerEvent(this.app.vault.on('create', (file) => { if (this.app.workspace.layoutReady) moves.created(file.path); this.stores.changedOutside(file.path); this.copies.changed(file.path); this.sharing.changed(file.path); }));
     // the note styles the views added, in the main window and in any pop-out window (src/note/css.ts)
     this.register(() => { removeNoteStyles(activeDocument); this.app.workspace.iterateAllLeaves((l) => removeNoteStyles(l.view.containerEl.ownerDocument)); });
     this.registerExtensions(MAP_EXTENSIONS, VIEW_TYPE);
@@ -418,7 +465,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
       const last = ws.getMostRecentLeaf(ws.rootSplit)?.view;
       quickSwitch(
         this.app, activeDocument, recent,
-        sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile),
+        this.index(),
         ws.getActiveViewOfType(XmindView) ?? (last instanceof XmindView ? last : null),
       );
     };
@@ -465,6 +512,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
 
     // The search copies follow from the moment the vault is known; the ones a sync left out of date while Obsidian was closed are made again then.
     this.app.workspace.onLayoutReady(() => {
+      void this.findCaptureMap(); // moved while Obsidian was closed
       this.copies.start();
       if (this.searchCopy) this.copies.catchUp();
     });

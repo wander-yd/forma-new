@@ -43,6 +43,8 @@ export interface CaptureHost {
   days: SharedDays;
   stores: MapStores;
   saveCaptureMap(path: string): Promise<void>;
+  /** Looks for the master map when its file is not there any more (moved outside Obsidian). */
+  findCaptureMap(): Promise<void>;
 }
 
 /** Every map file in the vault, for the master map picker. */
@@ -153,6 +155,7 @@ export function typedHours(app: App, stores: MapStores, days: SharedDays, split:
 
 /** Opens the capture panel for the master map, asking for the map first if none is set. [text] fills it in, [when] its time. */
 export async function quickCapture(app: App, host: CaptureHost, text = '', when?: When): Promise<void> {
+  if (host.captureMap && !app.vault.getFileByPath(host.captureMap)) await host.findCaptureMap();
   const path = host.captureMap;
   if (!path || !app.vault.getFileByPath(path)) {
     if (mapFiles(app).length === 0) { new Notice('Forma: make a mind map first; quick capture puts things there.'); return; }

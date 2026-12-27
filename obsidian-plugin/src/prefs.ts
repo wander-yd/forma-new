@@ -11,6 +11,8 @@ import { COMMIT_PHRASE, Category, NamedTemplate, Weeks, normalizeWeeks, parseTem
 export interface Prefs {
   /** The master map quick capture puts things in (vault path; '' = not picked yet). */
   captureMap: string;
+  /** The id of its central Node: the map is found by it when its file was moved outside Obsidian (src/mastermap.ts). '' = not known yet. */
+  captureMapId: string;
   /** A Forma file is renamed after its central Node (docs/design/file-name-follows-root.md, FN13). */
   fileFollowsRoot: boolean;
   /** Every .forma save also writes a read-only Markdown outline of the space for Obsidian's search (src/search/copies.ts). Off until the setting turns it on. */
@@ -41,6 +43,7 @@ export function parsePrefs(data: Record<string, unknown> | null | undefined): Pr
   const m = normalizeWeeks(parseTemplates(d.plannerTemplates, d.plannerTemplate), d.plannerWeeks, d.plannerWeekdays);
   return {
     captureMap: typeof d.captureMap === 'string' ? d.captureMap : '',
+    captureMapId: typeof d.captureMapId === 'string' ? d.captureMapId : '',
     fileFollowsRoot: d.fileFollowsRoot !== false, // on until the setting turns it off
     searchCopy: d.searchCopy === true, // off until the setting turns it on
     linkTitles: d.linkTitles !== false, // on until the setting turns it off
