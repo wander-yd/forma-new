@@ -3,6 +3,7 @@
 import type { OwnPlace } from './follow';
 import type { MarkFinder } from './markplace';
 import type { Marking } from './marktools';
+import type { SpaceWords } from './marksout';
 import type { Progress } from './progressfile';
 import type { BookQuote } from './spot';
 
@@ -22,5 +23,7 @@ export interface ReaderHost {
   elsewhere?(): void;
   /** The highlights of this book, whose words [finder] looks for. Left out: none are shown or made. */
   marking?(finder: MarkFinder): Marking;
+  /** How highlights go to a space. Left out: they stay in the book. */
+  space?: SpaceWords;
   now(): number;
 }

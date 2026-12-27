@@ -8,7 +8,7 @@ import type { Files } from '../core/files';
 import type { FileOut, IconFn } from '../core/platform';
 import { type Book, openBook } from '../books/epub';
 import { type BookSpot, spotPart } from '../books/spot';
-import { quoteNote } from '../bookquote';
+import { highlightNote, highlightsNote, quoteNote } from '../bookquote';
 import { md5 as md5Of } from '../books/md5';
 import { PLACE_KEY, parseOwn } from '../books/follow';
 import { BookShelf } from '../books/shelf';
@@ -38,6 +38,8 @@ export interface BookSetup {
   folderNew?(): boolean;
   notice(message: string): void;
   own: OwnBookProgress;
+  /** A note box of [words] on the Forma space used last (view.ts). */
+  toSpace?(words: string): void;
 }
 
 /** Shows the file at [path] in a tab of [type] beside what is shown now: the tab it has already, else with the other books and Word files, else a new split. A book opens at [spot]. */
@@ -338,12 +340,15 @@ export async function showBook(root: HTMLElement, app: App, files: Files, file: 
     return say(e instanceof BookError ? e.message : 'Forma: this book could not be opened.');
   }
   const node = pageNodeSide(), win = (): Window => root.ownerDocument.defaultView!, device = setup.own.id();
+  /** As a link written anywhere in the vault names the book. */
+  const linkName = (): string => app.metadataCache.fileToLinktext?.(file, '', false) ?? file.path;
   const reader = new BookReader(root, book, md5, {
     kept: setup.kept,
     readings: (early) => bookReadings(app, node, file.path, setup.folder(), md5, Date.now(), setup.own.id(), early),
     progress: (own) => { setup.own.progress.save(file.path, readingOf(book, md5, own, file.basename)); },
     icon,
-    quote: (q) => quoteNote(q, app.metadataCache.fileToLinktext?.(file, '', false) ?? file.path),
+    quote: (q) => quoteNote(q, linkName()),
+    space: setup.toSpace && { one: (m) => highlightNote(m, linkName()), all: (b) => highlightsNote(b, linkName()), put: (words) => setup.toSpace?.(words) },
     web: (url) => {
       void plainDialogs(root.ownerDocument).confirm(`Open this address in the browser?\n${url}`, 'Open').then((yes) => { if (yes) win().open(url, '_blank'); });
     },

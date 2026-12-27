@@ -7,8 +7,10 @@ import { BASE } from '../note/fill';
 import { MarkActs, type Shown, byChapter, madeWords } from './markacts';
 import { COLOURS, type MarkColour, type MarkPlace } from './marks';
 import type { MarkFinder, Passage } from './markplace';
+import type { MarksOut } from './marksout';
 import type { BookMarks } from './ownmarks';
 import { selectionIn } from './quote';
+import { QUOTE_TYPE } from './spot';
 import { rangeBetween, spotAt } from './spots';
 
 /** What the app gives for highlights. */
@@ -38,6 +40,8 @@ export interface MarkPage {
   /** The highlights are not what they were. */
   changed(): void;
   now(): number;
+  /** Highlights to a space. Left out: they stay in the book. */
+  out?: MarksOut;
 }
 
 export const CANNOT_MARK = 'These words cannot be marked, as they are in this chapter more than once. Select a little more.';
@@ -65,6 +69,7 @@ export const MARK_CSS = `
 .fn-book-card em { display: block; margin-top: 4px; font-style: normal; color: var(--forma-text-muted, #666); }
 .fn-book-card small { display: block; color: var(--forma-text-muted, #666); }
 .fn-book .fn-book-remove { height: 32px; margin: -4px 0 8px; font-size: 13px; }
+.fn-book .fn-book-put { width: 100%; height: 36px; margin: 6px 0 2px; border: 1px solid var(--forma-background-modifier-border, #ccc); border-radius: 6px; font-size: 14px; }
 `;
 
 interface Registry { set(name: string, h: unknown): void; delete(name: string): boolean }
@@ -451,12 +456,29 @@ export class MarkTools {
         const place = s.place;
         card.disabled = !place;
         if (place) card.addEventListener('click', (e) => { e.stopPropagation(); go(place); });
+        const out = this.page.out;
+        // (One that is found can be dragged to a space, where it is a note box with the link back.)
+        if (place && out) {
+          card.draggable = true;
+          card.addEventListener('dragstart', (e) => {
+            const text = out.drag(s);
+            if (text === null || !e.dataTransfer) { e.preventDefault(); return; }
+            e.dataTransfer.setData('text/plain', text);
+            e.dataTransfer.setData(QUOTE_TYPE, text);
+            e.dataTransfer.effectAllowed = 'copy';
+          });
+        }
         list.append(card);
         // (It cannot be pressed in the book: it is deleted here.)
         if (!place) list.append(this.page.button('mark-remove', 'Delete', '', () => { this.drop(s); this.page.focus(); }));
         if (!place) list.lastElementChild!.classList.add('fn-book-remove');
       }
     }
+    const out = this.page.out;
+    if (groups.length === 0 || !out) return;
+    const all = this.page.button('mark-put', 'Put all on the space', '', () => { out.all(this.marking.marks.list()); this.page.focus(); });
+    all.classList.add('fn-book-put');
+    list.append(all);
   }
 
   destroy(): void {

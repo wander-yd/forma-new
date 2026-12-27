@@ -6,7 +6,9 @@ import { bookShelf } from '../src/obsidian/booktab';
 import { BookReader } from '../src/books/reader';
 import { openBook } from '../src/books/epub';
 import { parseSpot } from '../src/books/spot';
-import { quoteNote } from '../src/bookquote';
+import { highlightNote, highlightsNote, quoteNote } from '../src/bookquote';
+import { type Mark, ownMarksName, parseMarks } from '../src/books/marks';
+import { BookMarks, OwnMarks } from '../src/books/ownmarks';
 import { DOT, makeBook, page } from '../src/books/book.samples';
 import { md5 } from '../src/books/md5';
 import { sharedPicture } from '../src/share/pictures';
@@ -194,6 +196,17 @@ async function openFileFromLink(file: TFile, state: { eState?: unknown } | undef
 const bookTabs: string[] = [];
 /** The place a link asked each of those tabs for, or null. */
 const bookAsked: (string | null)[] = [];
+/** Highlights made in that reader: a file kept in the page. */
+let markText: string | null = null, markIds = 0;
+const pageMarks = (): OwnMarks => {
+  const file = ownMarksName('pc'), mine = (): Mark[] => (markText === null ? [] : parseMarks(markText, file, 'sea') ?? []);
+  return new OwnMarks({
+    kept: { get: () => null, set: () => {} }, id: () => 'pc', device: 'pc',
+    read: async () => ({ marks: mine(), own: mine(), file }),
+    file: async () => ({ path: file, read: async () => markText, write: async (t) => { markText = t; }, putAside: async () => {} }),
+    gone: async () => false, now: () => Date.now(), later: (run) => { const t = setTimeout(run, 10); return () => { clearTimeout(t); }; }, failed: () => {}, damaged: () => {},
+  });
+};
 /** A reader put over the right of the space (map.bookBeside). */
 let beside: BookReader | null = null;
 leaf.openFile = (file, state) => openFileFromLink(file, state, false);
@@ -205,6 +218,7 @@ leaf.openFile = (file, state) => openFileFromLink(file, state, false);
     setViewState: (s: { type: string; state: { file: string } }, e?: { subpath?: string }) => { bookTabs.push(`${s.type} ${s.state.file}`); bookAsked.push(e?.subpath ?? null); },
   }),
   getLeavesOfType: () => [],
+  getActiveViewOfType: () => null,
   on: (name: string, f: () => void) => { if (name === 'css-change') cssChange.push(f); return { name, f }; },
   offref: (ref: { name?: string; f?: () => void }) => { const i = cssChange.indexOf(ref.f!); if (ref.name === 'css-change' && i >= 0) cssChange.splice(i, 1); },
 };
@@ -2110,9 +2124,11 @@ const map = {
   bookTabs: (): string[] => [...bookTabs],
   bookAsked: (): (string | null)[] => [...bookAsked],
   /** A made-up book at Attachments/[name], read by the real reader over the right of the space, as its tab beside it would be. */
-  async bookBeside(name: string): Promise<void> {
+  async bookBeside(name: string, marking = false): Promise<void> {
     const words = (n: number): string => page(`<h1>Chapter ${n}</h1>${Array.from({ length: 60 }, (_, i) => `<p id="p${n}-${i}">${n}-${i} The keeper counted the waves.</p>`).join('')}`);
-    const bytes = makeBook({ title: 'Sea', files: { 'c1.xhtml': words(1), 'c2.xhtml': words(2) } });
+    // (With [marking]: a picture with words for it before those of chapter 2, which a link back must not count.)
+    const second = marking ? words(2).replace('<h1>', '<img src="dot.png" alt="Map of the island and its harbour"/><h1>') : words(2);
+    const bytes = makeBook({ title: 'Sea', files: { 'c1.xhtml': words(1), 'c2.xhtml': second, 'dot.png': DOT } });
     vault.files.set(`Attachments/${name}`, bytes);
     const el = document.createElement('div');
     el.style.cssText = 'position:fixed;right:0;top:0;width:420px;height:600px;z-index:1000;background:#fff';
@@ -2120,6 +2136,10 @@ const map = {
     beside = new BookReader(el, openBook(bytes, false), md5(bytes), {
       kept: { get: () => null, set: () => {} }, readings: async () => [], progress: () => {}, icon: (e, icon) => { e.textContent = icon; }, web: () => {}, now: () => Date.now(),
       quote: (q) => quoteNote(q, name),
+      ...(marking ? {
+        marking: (finder) => ({ marks: new BookMarks(pageMarks(), () => name, { md5: 'sea', title: 'Sea', author: null }, finder, () => `map-mark-${++markIds}`), device: 'pc', lastColour: () => null, rememberColour: () => {} }),
+        space: { one: (m) => highlightNote(m, name), all: (b) => highlightsNote(b, name), put: (words) => { view.dropWords(words); } },
+      } : {}),
     });
     await beside.start();
   },
