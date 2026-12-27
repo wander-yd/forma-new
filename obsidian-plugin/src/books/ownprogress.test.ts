@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ownFile } from '../obsidian/books';
+import { ownProgressFile } from '../obsidian/books';
 import { type BookSetup, bookReadings, bookShelf, ownBookProgress } from '../obsidian/booktab';
 import { makeBook, page } from './book.samples';
 import { md5 } from './md5';
@@ -223,6 +223,16 @@ void (async () => {
     own.save('b', reading({ percent: 20 }));
     while (runs.length > 0) { runs.shift()!(); await tick(); }
     assert.deepEqual([json(text!).books[0].percent, waits], [20, [5000, 30_000, 60_000, 120_000, 240_000, 300_000]]);
+    // for very long (the setting may be wrong): told once
+    const told: string[] = [], never = new OwnProgress({ file: async () => { throw new Away(); }, device: null, now: () => NOW, failed: (why) => { told.push(why); }, later: (run) => { runs.push(run); return () => {}; } });
+    never.save('b', reading({ percent: 20 }));
+    for (let i = 0; i < 30; i++) { runs.shift()!(); await tick(); if (i === 9) assert.deepEqual(told, []); }
+    assert.equal(told.length, 1);
+    // a folder that has no .reading yet is no fault
+    const yet = new OwnProgress({ file: async () => { throw new Away(false); }, device: null, now: () => NOW, failed: () => { assert.fail('told'); }, later: (run) => { runs.push(run); return () => {}; } });
+    runs.length = 0;
+    yet.save('b', reading({ percent: 20 }));
+    for (let i = 0; i < 30; i++) { runs.shift()!(); await tick(); }
   }
   { // Forma closes while a drive does not answer: what failed on another one is tried once more all the same
     let tries = 0, end = (): void => {};
@@ -323,7 +333,7 @@ void (async () => {
     };
 
     const waits: number[] = [], wait = async (ms: number): Promise<void> => { waits.push(ms); };
-    const file = ownFile(node, folder, 'some-id-1', wait)!;
+    const file = ownProgressFile(node, folder, 'some-id-1', wait)!;
     assert.equal(await file.read(), null);
     await file.write('one');
     await file.write('two');
@@ -335,15 +345,15 @@ void (async () => {
 
     // Another program is in the way for a moment, or for good.
     const held = (times: number, code: string): unknown => ({ promises: { ...fs.promises, open: fs.promises.open, rename: async (a: string, b: string) => { if (times-- > 0) throw Object.assign(new Error(code), { code }); await fs.promises.rename(a, b); } } });
-    await ownFile({ req: () => held(2, 'EPERM'), os: 'win32' }, folder, 'some-id-1', wait)!.write('three');
+    await ownProgressFile({ req: () => held(2, 'EPERM'), os: 'win32' }, folder, 'some-id-1', wait)!.write('three');
     assert.deepEqual([await file.read(), waits.length], ['three', 2]);
-    await assert.rejects(ownFile({ req: () => held(99, 'EBUSY'), os: 'win32' }, folder, 'some-id-1', wait)!.write('four'), /EBUSY/);
-    await assert.rejects(ownFile({ req: () => held(99, 'ENOSPC'), os: 'win32' }, folder, 'some-id-1', wait)!.write('four'), /ENOSPC/);
+    await assert.rejects(ownProgressFile({ req: () => held(99, 'EBUSY'), os: 'win32' }, folder, 'some-id-1', wait)!.write('four'), /EBUSY/);
+    await assert.rejects(ownProgressFile({ req: () => held(99, 'ENOSPC'), os: 'win32' }, folder, 'some-id-1', wait)!.write('four'), /ENOSPC/);
     assert.deepEqual([await file.read(), fs.existsSync(`${folder}/forma-some-id-1.tmp`)], ['three', false], 'the old one is whole');
     let busy = 1;
     const slow = { promises: { ...fs.promises, readFile: async (p: string, as: 'utf8') => { if (busy-- > 0) throw Object.assign(new Error('EBUSY'), { code: 'EBUSY' }); return fs.promises.readFile(p, as); },
       open: async (p: string, how: string) => { const f = await fs.promises.open(p, how); f.sync = async () => { throw new Error('EINVAL'); }; return f; } } };
-    const share = ownFile({ req: () => slow, os: 'win32' }, folder, 'some-id-1', wait)!;
+    const share = ownProgressFile({ req: () => slow, os: 'win32' }, folder, 'some-id-1', wait)!;
     assert.equal(await share.read(), 'three', 'held for a moment while it is read');
     await share.write('five');
     assert.equal(await share.read(), 'five', 'a drive that cannot say when it is written');
@@ -358,7 +368,7 @@ void (async () => {
     await share.write('six');
     assert.deepEqual([fs.existsSync(half), await share.read()], [false, 'six']);
     fs.unlinkSync(`${folder}/${ownFileName('some-id-1')}`);
-    assert.equal(ownFile({ req: null, os: null }, folder, 'x', wait), null, 'a phone writes none');
+    assert.equal(ownProgressFile({ req: null, os: null }, folder, 'x', wait), null, 'a phone writes none');
 
     // As the tab does it: a book in the vault, whose top is [top].
     const memory = new Map<string, string>();
@@ -383,11 +393,13 @@ void (async () => {
     const seen: string[][] = [], shelf = bookShelf({ vault: { adapter, getAbstractFileByPath: () => ({ stat: { mtime: 1, size: tiny.length } }) } } as unknown as Parameters<typeof bookShelf>[0], { readBytes: async () => tiny }, { ...setup, own }, false, node);
     own.progress.save('Books/tiny.epub', reading({ md5: md5(tiny), percent: 70, href: 'OPS/c1.xhtml', spine: 1, progression: 0.7 }));
     await own.progress.settled();
+    // (The cover does not wait for the progress files.)
     await shelf.cover('Books/tiny.epub');
+    await new Promise((r) => { setTimeout(r, 100); });
     seen.push([shelf.look('Books/tiny.epub')!.badge]);
     memory.clear(); // (now it is another device's)
     shelf.refresh();
-    await shelf.cover('Books/tiny.epub');
+    for (let i = 0; i < 40 && shelf.look('Books/tiny.epub')!.badge === ''; i++) await new Promise((r) => { setTimeout(r, 50); });
     seen.push([shelf.look('Books/tiny.epub')!.badge.split(' ')[0]]);
     assert.deepEqual(seen, [[''], ['70%']]);
     memory.set('forma-reading-id', JSON.stringify({ pc: name.slice('progress-forma-'.length, -'.json'.length) }));

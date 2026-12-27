@@ -14,12 +14,13 @@ import { type Place, endsWith, lastChapter } from './percent';
 import type { Progress } from './progressfile';
 import { quoteLines, rangeAt, shareOf } from './quote';
 import { type BookQuote, type BookSpot, QUOTE_TYPE } from './spot';
+import { rangeBetween } from './spots';
 
 export interface ReaderHost {
   /** What this device keeps. */
   kept: { get(key: string): string | null; set(key: string, value: string): void };
   /** What other devices say about this book, the newest first. */
-  readings(): Promise<Progress[]>;
+  readings(early?: (some: Progress[]) => void): Promise<Progress[]>;
   /** Where this device is in the book now, for the other devices. Also told when the book opens, in case it was not written then. */
   progress(own: OwnPlace): void;
   icon(el: HTMLElement, name: string): void;
@@ -125,7 +126,7 @@ export class BookReader {
   /** The book opened at this device's own place, and that is what is shown. */
   private atOwn = false;
   /** The bar over the page: the book went to another device's place, or one is offered. */
-  private offer: { offer: Offer; back: Left | null } | null = null;
+  private offer: { offer: Offer; back: Left | null; /** The way back of an offer that was taken, while another is made. */ was?: Left | null } | null = null;
   /** The place shown was read as the end of the book, or comes after it and was reached from there. (That larger text or a narrower window makes more pages does not change it.) */
   private ended = false;
   /** The pages of the chapter shown were counted. */
@@ -265,13 +266,15 @@ export class BookReader {
     this.message.hidden = false;
     const win = this.doc.defaultView!;
     let timer = 0;
-    const asked = this.host.readings().catch((): Progress[] => []);
-    const readings = await Promise.race([asked, new Promise<null>((done) => { timer = win.setTimeout(() => done(null), WAIT); })]);
+    let some: Progress[] = [];
+    const asked = this.host.readings((s) => { some = s; }).catch(() => some);
+    const all = await Promise.race([asked, new Promise<null>((done) => { timer = win.setTimeout(() => done(null), WAIT); })]);
     win.clearTimeout(timer);
     if (this.gone) return;
-    if (readings === null) void asked.then(() => this.check());
-    const opening = onOpen(this.book.chapters, this.own, readings ?? []);
-    const own = this.own, mine = own?.finished === true || (!opening.went && finishedThere(this.book.chapters, own, opening.place, readings ?? []));
+    if (all === null) void asked.then((r) => { if (this.answered === 0) this.heard(r); });
+    const readings = all ?? some;
+    const opening = onOpen(this.book.chapters, this.own, readings);
+    const own = this.own, mine = own?.finished === true || (!opening.went && finishedThere(this.book.chapters, own, opening.place, readings));
     const offer = opening.went ? { offer: opening.went.offer, back: { ...opening.went.back, ended: mine, looked: false, unasked: null } } : opening.ask && { offer: opening.ask, back: null };
     if (offer) { this.offer = offer; this.told.add(offer.offer.key); }
     this.started = true;
@@ -293,17 +296,30 @@ export class BookReader {
     if (Observer) { this.watched = new Observer(() => this.layout()); this.watched.observe(this.area); }
   }
 
+  /** How often the other devices' files were asked for, and the last of these that has answered. */
+  private checks = 0;
+  private answered = 0;
+
   /** The window or tab came to the front: has another device read on? The book does not move; it is only offered. */
   async check(): Promise<void> {
     if (!this.started) return;
-    const readings = await this.host.readings().catch(() => []);
+    // (What a slow folder has can be the newest: the others count alone only when it does not answer.)
+    let some: Progress[] = [];
+    const turn = ++this.checks, readings = await this.host.readings((s) => { some = s; }).catch(() => some);
+    // (One that was asked later has answered already.)
+    if (turn < this.answered) return;
+    this.answered = turn;
+    this.heard(readings);
+  }
+
+  private heard(readings: Progress[]): void {
     if (this.gone) return;
     const own = this.own && trusted(this.own, this.host.now());
     if (finishedThere(this.book.chapters, own, this.place, readings)) this.ended = true;
     const offer = whileOpen(this.book.chapters, own, this.place, readings, this.told);
     if (!offer) return;
     this.told.add(offer.key);
-    this.offer = { offer, back: null };
+    this.offer = { offer, back: null, was: this.offer?.back ?? this.offer?.was };
     this.drawBar();
   }
 
@@ -461,7 +477,7 @@ export class BookReader {
   }
 
   private foundPage(found: Match): number | null {
-    const range = this.rangeOf(found);
+    const range = this.drawn && rangeBetween(this.drawn, found.from, found.to);
     if (!range) return null;
     const win = this.doc.defaultView as unknown as Marks;
     if (win.Highlight && win.CSS?.highlights) win.CSS.highlights.set(this.mark, new win.Highlight(range));
@@ -472,15 +488,6 @@ export class BookReader {
   private wordsPage(share: number): number | null {
     const range = this.drawn && rangeAt(this.drawn, share);
     return range ? this.pages.pageAt(range.getClientRects()[0]) : null;
-  }
-
-  private rangeOf(m: Match): Range | null {
-    const nodeAt = (path: number[]): Node | null => path.reduce<Node | null>((n, i) => n?.childNodes[i] ?? null, this.drawn);
-    const from = nodeAt(m.from.path), to = nodeAt(m.to.path);
-    if (!from || !to) return null;
-    const range = this.doc.createRange();
-    try { range.setStart(from, m.from.offset); range.setEnd(to, m.to.offset); } catch { return null; }
-    return range;
   }
 
   private unmark(): void {
@@ -561,15 +568,18 @@ export class BookReader {
       if (!bar.hidden) this.quoteBar();
       return;
     }
-    const { offer, back } = shown, words = this.doc.createElement('span');
-    if (back) {
-      words.textContent = `From ${offer.from}: ${offer.percent}%`;
+    const { offer, back, was } = shown, words = this.doc.createElement('span');
+    const goBack = (back: Left): HTMLElement => {
       const to = this.backWords(back);
-      bar.append(words, this.button('back', to ? `Back to ${to}` : 'Back', '', () => {
+      return this.button('back', to ? `Back to ${to}` : 'Back', '', () => {
         this.offer = { offer, back: null };
         this.goBack(back);
         this.drawBar();
-      }));
+      });
+    };
+    if (back) {
+      words.textContent = `From ${offer.from}: ${offer.percent}%`;
+      bar.append(words, goBack(back));
     } else {
       words.textContent = [`On ${offer.from}: ${offer.percent}%`, this.nameOf(offer.place.chapter), ago(offer.at, this.host.now())].filter(Boolean).join(' · ');
       bar.append(words, this.button('go', 'Go there', '', () => {
@@ -579,6 +589,7 @@ export class BookReader {
         this.go(offer.place.chapter, { at: offer.place.at }, offer.finished);
         this.drawBar();
       }));
+      if (was) bar.append(goBack(was));
     }
     bar.append(this.button('dismiss', 'Close', 'x', () => { this.offer = null; this.drawBar(); }));
   }

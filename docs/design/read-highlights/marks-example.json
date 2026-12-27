@@ -1,0 +1,54 @@
+{
+ "format": "reading-app-marks",
+ "version": 1,
+ "device": "Example phone",
+ "books": [
+  {
+   "md5": "0123456789abcdef0123456789abcdef",
+   "title": "Made-up Book",
+   "author": "Nobody",
+   "marks": [
+    {
+     "id": "6f1c2a34-0b7e-4c1d-9a55-3e8f7b20c9d1",
+     "href": "OPS/text/chapter 3.xhtml",
+     "spine": 4,
+     "progression": 0.4213,
+     "text": "The first made-up sentence.",
+     "before": "Made-up words that stand in front of it. ",
+     "after": " Made-up words that come behind it.",
+     "chapter": "Chapter 3",
+     "colour": "yellow",
+     "note": null,
+     "made": "2026-12-26T18:00:00.000Z",
+     "changed": "2026-12-26T18:00:00.000Z"
+    },
+    {
+     "id": "0d6cbb1e-52a7-3f0e-8f39-7a1f5d0c4b22",
+     "device": "Example Kindle",
+     "href": "OPS/text/chapter 3.xhtml",
+     "spine": 4,
+     "progression": 0.7,
+     "text": "A made-up passage that ends here.\nAnd one that goes on in the next paragraph.",
+     "before": "",
+     "after": "",
+     "chapter": "Chapter 3",
+     "colour": "green",
+     "note": "A made-up thought.\nIts second line.",
+     "made": "2026-12-24T09:30:00.000Z",
+     "changed": "2026-12-26T18:05:30.250Z"
+    },
+    {
+     "id": "b2f7e9c0-1a44-4d2b-8c6e-5d90a3e1f7aa",
+     "deleted": true,
+     "href": "OPS/text/chapter 5.xhtml",
+     "spine": 6,
+     "progression": 0.05,
+     "text": "A made-up sentence that is no longer marked.",
+     "before": "What stood in front. ",
+     "after": " What came behind.",
+     "changed": "2026-12-26T18:10:00.000Z"
+    }
+   ]
+  }
+ ]
+}

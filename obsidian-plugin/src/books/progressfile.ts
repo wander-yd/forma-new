@@ -41,8 +41,8 @@ const FOLDER = '.reading';
 const NAME = /^progress-(?!.*\.sync-conflict-).*\.json$/i;
 const MAX_SIZE = 5 * 1024 * 1024;
 
-const num = (v: unknown, least: number, most: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(least, v)) : null);
-const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
+export const num = (v: unknown, least: number, most: number): number | null => (typeof v === 'number' && Number.isFinite(v) ? Math.min(most, Math.max(least, v)) : null);
+export const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '');
 
 /** What the file called [file] with the words [text] says; [now] in ms. Null when it cannot be read (half a file, or a newer format): nothing is guessed. A book with something missing is left out. */
 export function parseProgress(text: string, file: string, now: number): Progress[] | null {
@@ -94,12 +94,17 @@ export async function readProgress(files: ReadingFolder, folder: string, now: nu
   return out;
 }
 
-/** The place in the book [p] means: by its path, else by its number, else by how much is read. */
-export function placeOf(chapters: Chapter[], p: Progress): Place {
+/** The chapter [p] names by its path, else by its number; -1 when it is not in this book. */
+export function chapterOf(chapters: Chapter[], p: Pick<Progress, 'href' | 'spine'>): number {
   const numbered = p.spine === null ? -1 : chapters.findIndex((c) => c.spine === p.spine);
-  let chapter = p.href === null ? -1 : chapterAt(chapters, p.href);
+  const named = p.href === null ? -1 : chapterAt(chapters, p.href);
   // (A file can be in the order more than once: then its number says which.)
-  if (chapter < 0 || chapters[numbered]?.path === chapters[chapter].path) chapter = numbered;
+  return named < 0 || chapters[numbered]?.path === chapters[named].path ? numbered : named;
+}
+
+/** The place in the book [p] means: by its chapter, else by how much is read. */
+export function placeOf(chapters: Chapter[], p: Progress): Place {
+  const chapter = chapterOf(chapters, p);
   if (chapter >= 0 && p.progression !== null) return { chapter, at: p.progression };
   // How far in the chapter is not said: how much of the book is read says it, if that is in this chapter.
   const share = p.fraction ?? p.percent / 100, byShare = placeAt(chapters, share);

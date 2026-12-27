@@ -110,6 +110,16 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.close();
   });
 
+  await part('highlights: words selected on a computer are found on a phone (desktop)', async () => {
+    const { page, trouble } = await open(false);
+    const got = await page.evaluate(() => window.books.marks(400));
+    ok(got.named > 330, `most of what is selected are words (${got.named})`);
+    same(got.wrong, [], 'each is found again at the same place, on a page of another width');
+    same([got.ruby, got.hidden, got.outside], ['時計', 'The hidden note.', null], 'without the reading above a word; also a note that a link has shown; nothing of another page');
+    same(trouble, [], 'no errors on the page');
+    await page.close();
+  });
+
   await part('the book reader: pages, contents, find, text size (desktop)', async () => {
     const { page, trouble, beyond } = await open(false);
     const where = () => page.locator('.fn-book-where').textContent();
@@ -186,6 +196,12 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     ok((await heading()).endsWith('Two') && (await bar()).startsWith('On the phone:') && (await bar()).includes('Three'), 'a newer place while the book is open is only offered');
     await page.locator('[data-book="go"]').click();
     ok((await heading()).endsWith('Three'), 'until it is asked for');
+
+    // Opened at one place, and a slow folder then has a newer one: the way back to where this device was stays.
+    await page.evaluate(async () => { await window.reading.read(true); window.reading.phoneRead(2, 0.5); await window.reading.read(); window.reading.phoneRead(3, 0.5, -1000); await window.reading.check(); });
+    ok((await bar()).startsWith('On the phone:') && (await bar()).includes('Back to start'), 'a newer offer keeps the way back');
+    await page.locator('[data-book="back"]').click();
+    ok((await heading()).endsWith('One') && (await bar()).includes('Go there'), 'which leads there');
 
     await page.evaluate(() => window.reading.read(true));
     await page.getByRole('link', { name: 'the web' }).click();

@@ -116,6 +116,37 @@ void (async () => {
   shelf.turned(id);
   assert.deepEqual(heard, ['a.epub'], 'a turned page names its book');
 
+  // A Books folder on a drive that does not answer: the cards show at once, with what the others have, and lose nothing known.
+  {
+    let answer = (_: Progress[]): void => {}, dead = false;
+    let near = [phone(1, 0.5, 25, NOW - DAY)];
+    const far = [phone(2, 0.9, 95, NOW - 2 * 3600_000), ...near].map((p, i) => ({ ...p, file: `progress-${i}.json` }));
+    const cards = new BookShelf({ ...source, readings: (_p, m, early) => { early(m === id ? near : []); if (dead) return Promise.reject(new Error('away')); return new Promise((r) => { if (m === id) answer = r; }); } });
+    cards.look('a.epub');
+    cards.look('plain.epub');
+    assert.deepEqual(await cards.cover('a.epub'), { size: { w: 1, h: 1 } });
+    await rest();
+    assert.deepEqual([cards.look('a.epub')?.badge, cards.look('plain.epub')?.badge], ['25% · yesterday', '']);
+    answer(far);
+    await rest();
+    assert.match(cards.look('a.epub')!.badge, /^95%/);
+    near = [{ ...phone(1, 0.6, 30, NOW - 3600_000), file: 'progress-1.json' }];
+    cards.refresh();
+    await rest();
+    assert.match(cards.look('a.epub')!.badge, /^30%/, 'what is newer in the vault is said while the drive is still asked');
+    near = [];
+    dead = true;
+    cards.refresh();
+    answer(far);
+    await rest();
+    assert.match(cards.look('a.epub')!.badge, /^95%/, 'it does not answer now: what it said stays');
+    near = [{ ...phone(1, 0.7, 35, NOW), file: 'progress-1.json' }];
+    cards.refresh();
+    await rest();
+    assert.match(cards.look('a.epub')!.badge, /^35%/, 'and what is newer in the vault is heard');
+    cards.close();
+  }
+
   const before = revoked;
   files.delete('a.epub');
   assert.equal(shelf.look('a.epub'), null);

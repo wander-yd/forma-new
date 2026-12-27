@@ -24,7 +24,7 @@ export interface OwnReading {
 
 const LONGEST = 300;
 /** Half a character (a name cut in the middle of one) would make the whole file unreadable for some. */
-const whole = (s: string): string => new TextDecoder().decode(new TextEncoder().encode(s));
+export const whole = (s: string): string => new TextDecoder().decode(new TextEncoder().encode(s));
 
 /** What the file says of [own], a place in the book [md5]. [name]: what to call a book without a title. */
 export function readingOf(book: { title: string; author: string; chapters: Chapter[] }, md5: string, own: OwnPlace, name: string): OwnReading {
@@ -82,8 +82,15 @@ export interface OwnFile {
   putAside(): Promise<void>;
 }
 
-/** The folder that is kept in step with other devices is not there now: tried again, but nobody is told. */
-export class Away extends Error {}
+/** The folder that is kept in step with other devices is not there now: tried again. A drive may be away, so the person is told only after TELL_AWAY tries. */
+export class Away extends Error { /** [tell]: false when nothing is wrong, only not there yet. */ constructor(readonly tell = true) { super('the Books folder is not there now, or is empty'); } }
+/** (Some 45 minutes: then it can also be a setting that is wrong.) */
+export const TELL_AWAY = 12;
+
+/** For whose turn it is to write: two paths that may be one file (a Mac does not tell capitals either) wait for each other. */
+export const turnKey = (path: string): string => path.replace(/\\/g, '/').toLowerCase();
+/** One file or folder, however its path is written: Windows does not tell capitals from small letters, others can. */
+export const fileKey = (path: string): string => (/^(?:[a-z]:|\\\\|\/\/)/i.test(path) ? path.replace(/\\/g, '/').toLowerCase() : path);
 
 export interface OwnProgressHost {
   /** The file for the book at [path] (in the vault); null when no folder is kept in step with other devices: then nothing is written. Throws [Away] when there is one that is not there now. */
@@ -191,7 +198,7 @@ export class OwnProgress {
         const fails = (this.fails.get(key) ?? 0) + 1;
         this.fails.set(key, fails);
         this.arm(key, Math.min(AGAIN_MOST, AGAIN * 2 ** (fails - 1)));
-        if (fails >= TELL && !this.told && !(e instanceof Away)) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
+        if (fails >= (e instanceof Away ? TELL_AWAY : TELL) && !this.told && !(e instanceof Away && !e.tell)) { this.told = true; this.host.failed(e instanceof Error ? e.message : String(e)); }
       }
     }));
   }
@@ -199,8 +206,7 @@ export class OwnProgress {
   private async write(w: Waiting): Promise<void> {
     const file = await this.host.file(w.path);
     if (!file) return;
-    // (Windows writes one path in several ways.)
-    const key = file.path.replace(/\\/g, '/').toLowerCase();
+    const key = turnKey(file.path);
     const mine = (this.files.get(key) ?? Promise.resolve()).then(async () => {
       const book = `${w.reading.md5} ${key}`;
       if ((this.wrote.get(book) ?? 0) > w.turn) return;

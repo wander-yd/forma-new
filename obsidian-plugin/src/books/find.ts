@@ -10,7 +10,7 @@ export interface Match { from: Spot; to: Spot; before: string; match: string; af
 
 /** What a line ends at: words on both sides of it are not one. */
 export const BLOCKS = new Set('aside blockquote br caption col dd div dl dt figcaption figure h1 h2 h3 h4 h5 h6 header hr li ol p pre section table tbody td tfoot th thead tr ul'.split(' '));
-/** Not searched: the reading written over a word, and what the book hides. */
+/** Not searched (nor is what the book hides): the reading written over a word. */
 const SKIP = new Set(['rt', 'rp']);
 const AROUND = 30;
 
@@ -25,30 +25,33 @@ export interface ChapterText {
 
 const fold = (c: string): string => { const low = c.toLowerCase(); return low.length === c.length ? low : c; };
 
-export function chapterText(tree: CleanEl): ChapterText {
-  let plain = '';
-  /** For each piece: where it starts in [plain], its path, and for each character kept its offset in the piece. */
+/** [also]: what else counts as words of the chapter: the reading written over a word, and what the book hides. */
+export function chapterText(tree: CleanEl, also: { ruby?: boolean; hidden?: boolean } = {}): ChapterText {
+  // (By the letter: to look at the end of a text that grows takes longer each time, and some books are one chapter.)
+  const letters: string[] = [];
+  /** For each piece: where it starts in the text, its path, and for each character kept its offset in the piece. */
   const pieces: { start: number; path: number[]; offsets: number[] }[] = [];
   const gap = (mark: ' ' | '\n'): void => {
-    if (plain === '' || plain.endsWith('\n')) return;
-    if (plain.endsWith(' ')) { if (mark === ' ') return; plain = plain.slice(0, -1); pieces[pieces.length - 1]?.offsets.pop(); }
-    plain += mark;
+    const last = letters.length === 0 ? undefined : letters[letters.length - 1];
+    if (last === undefined || last === '\n') return;
+    if (last === ' ') { if (mark === ' ') return; letters.pop(); pieces[pieces.length - 1]?.offsets.pop(); }
+    letters.push(mark);
   };
   const walk = (el: CleanEl, path: number[]): void => {
     el.kids.forEach((k, i) => {
       if (typeof k === 'string') {
-        const piece = { start: plain.length, path: [...path, i], offsets: [] as number[] };
+        const piece = { start: letters.length, path: [...path, i], offsets: [] as number[] };
         pieces.push(piece);
         for (let j = 0; j < k.length; j++) {
           if (/\s/.test(k[j])) {
-            const before = plain.length;
+            const before = letters.length;
             gap(' ');
-            if (plain.length > before) piece.offsets.push(j);
-          } else { plain += k[j]; piece.offsets.push(j); }
+            if (letters.length > before) piece.offsets.push(j);
+          } else { letters.push(k[j]); piece.offsets.push(j); }
         }
         return;
       }
-      if (SKIP.has(k.tag) || 'hidden' in k.attrs) return;
+      if ((SKIP.has(k.tag) && !also.ruby) || ('hidden' in k.attrs && !also.hidden)) return;
       const block = BLOCKS.has(k.tag);
       if (block) gap('\n');
       walk(k, [...path, i]);
@@ -56,8 +59,7 @@ export function chapterText(tree: CleanEl): ChapterText {
     });
   };
   walk(tree, []);
-  let folded = '';
-  for (let i = 0; i < plain.length; i++) folded += fold(plain[i]);
+  const plain = letters.join(''), folded = letters.map(fold).join('');
   const spot = (i: number): Spot => {
     // The last piece that starts at or before i and has that character.
     let lo = 0, hi = pieces.length - 1;

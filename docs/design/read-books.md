@@ -1,6 +1,6 @@
 # 在 Forma 裡看 EPUB 和 Word
 
-**狀態（2026-12-26）：決定了，全部步驟都有 go，照第 7 節的順序做。E1（底層，第 10 節）、E2（電腦的閱讀分頁，第 11 節）、E3（卡片的進度和封面，第 12 節）和 E4（寫出電腦的進度，第 15 節）做好了；下一步畫重點（Andrew 看過設計了）。W1（看 Word，第 13 節）做好了。E5（選字拖到 space，帶連結回到那一章，第 14 節）做好了。** Andrew 選 Forma 自己做閱讀器（第 8 節）。畫重點原本不做，現在加進來，另外設計。EPUB 排第一，Word 第二，PowerPoint 以後再說。
+**狀態（2026-12-26）：決定了，全部步驟都有 go，照第 7 節的順序做。E1（底層，第 10 節）、E2（電腦的閱讀分頁，第 11 節）、E3（卡片的進度和封面，第 12 節）和 E4（寫出電腦的進度，第 15 節）做好了；畫重點（[read-highlights.md](read-highlights.md)）做到 H1。W1（看 Word，第 13 節）做好了。E5（選字拖到 space，帶連結回到那一章，第 14 節）做好了。** Andrew 選 Forma 自己做閱讀器（第 8 節）。畫重點原本不做，現在加進來，另外設計。EPUB 排第一，Word 第二，PowerPoint 以後再說。
 
 > 倉庫裡的這份是正本。相關：[read-pdf.md](read-pdf.md)（PDF）、[tables-and-excel.md](tables-and-excel.md)（Excel 和 CSV）、[standalone-app.md](standalone-app.md)（以後的 app）、[Reading Log](https://github.com/wander-yd/reading)（記錄讀了多少的插件，和手機的 Reading app 同一個倉庫）。讀的程式：`main` cf995f6（0.5.81）。圖是真的 Forma 畫面、真的排出來的書和 Word 檔，分頁和按鈕是畫的；書和檔案都是編的。
 
@@ -107,7 +107,7 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 - 停下來 5 秒、關掉分頁、切走時才寫，不是每翻一頁寫一次。
 - 檔名裡的 `<id>` 每次安裝隨機一個，**只存在這台裝置上**，不放進會同步的插件設定。不然兩台電腦會寫同一個檔案。
 - 先寫到一個不叫 `progress-*.json` 的暫時檔案，寫完再改名，別人就不會讀到半個。
-- 找 `.reading`：從書的資料夾往上找。找不到就用設定裡的 **Books folder**。兩個都沒有，就只記在這台裝置上，不自己建資料夾。
+- 找 `.reading`：從書的資料夾往上找。找不到、或只找到 vault 最上面的那個，就用設定裡的 **Books folder**（2026-12-27 起，見 [read-highlights.md](read-highlights.md) 第 4 節）。設了 Books folder 但它現在不在，就等它回來。兩個都沒有，就只記在這台裝置上，進度不自己建資料夾（第一次畫重點時才會建）。
 - MOBI 轉來的書，手機不寫章和位置，只有百分比。要過去就照百分比，會差得比較多。
 
 ### 兩邊都接（2026-12-26 Andrew 問：電腦手機進度同步可以嗎？）
@@ -232,7 +232,7 @@ Word 不一樣：現成的插件大多只有電腦能用（第 4 節），手機
 | **E5** | 選字拖到 space 上，帶連結回到那一章 | 不用 | Sonnet 5.6 high |
 | **W1** | Word：電腦的分頁、手機的全屏、清乾淨 | 不用 | Sonnet 5.6 high |
 
-- **畫重點**：另外一份設計，[read-highlights.md](read-highlights.md)（H1 – H3）。Andrew 看過了，下一步 H1。
+- **畫重點**：另外一份設計，[read-highlights.md](read-highlights.md)（H1 – H3）。H1 做好了，下一步 H2。
 - E2 之後就能看書，E4 之後才和 Reading Log 接上，手機那邊改好以後才兩邊都接。
 - W1 不靠 E3 – E5，要的話可以提早。
 - PowerPoint 沒有試。現成的電腦插件有做，動畫和 SmartArt 都不行。等 Word 用過再看值不值得。
@@ -398,7 +398,7 @@ space 上的 EPUB 小卡片，第二行是 `45% · 章名 · yesterday`（沒讀
 | 檔案 | 做什麼 |
 |---|---|
 | `books/ownprogress.ts` | 檔案裡寫什麼（`readingOf`、`withReading`）、什麼時候寫（`OwnProgress`）、裝置的 id（`deviceId`，畫重點的 `marks-<id>.json` 也用這個），只計算 |
-| `obsidian/books.ts` 的 `ownFile` | 寫檔案：先寫 `forma-<id>.tmp`，確定在硬碟上了才改名。整個程式只有這裡會在 `.reading` 裡寫，而且只寫這一個檔案 |
+| `obsidian/books.ts` 的 `ownProgressFile` | 寫檔案：先寫 `forma-<id>.tmp`，確定在硬碟上了才改名。整個程式只有 `obsidian/books.ts` 會在 `.reading` 裡寫，而且只寫自己的檔案（這個，和重點的 `ownMarksFile`） |
 | `obsidian/booktab.ts` 的 `ownBookProgress` | 找資料夾（和讀的時候同一個方法），讀的時候跳過自己那一份 |
 
 **什麼時候寫：** 停下來 5 秒；離開分頁、視窗，或關掉 Obsidian 時馬上寫。只是打開、去手機的地方、按 Back、找字，都不寫。寫不進去就等 30 秒再試，越等越久（最多 5 分鐘），每本書各自等，一個沒有反應的資料夾只擋住裡面的書，關掉 Obsidian 時再試最後一次；下次打開那本書也會補寫，時間仍然是真的翻頁的那個時間。

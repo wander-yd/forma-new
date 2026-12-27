@@ -17,7 +17,7 @@ export interface ShelfSource {
   file(path: string): { stamp: string; size: number } | null;
   read(path: string): Promise<Uint8Array>;
   /** What the progress files say about the book, the newest first. */
-  readings(path: string, md5: string): Promise<Progress[]>;
+  readings(path: string, md5: string, early: (some: Progress[]) => void): Promise<Progress[]>;
   /** Where this device was in the book. */
   own(md5: string): OwnPlace | null;
   /** An address the page can show [picture] from, and giving it back. */
@@ -59,7 +59,9 @@ interface Entry {
   others: Progress[];
   /** The progress files are to be looked at again. */
   stale: boolean;
-  /** The reading that is running or waiting. */
+  /** The book itself has been read. */
+  opened: Promise<void>;
+  /** The reading that is running or waiting, of the book or of the progress files. */
   busy: Promise<void> | null;
 }
 
@@ -104,7 +106,7 @@ export class BookShelf {
 
   /** Reads the book at [path] if need be and says how large its cover is (Show cover). */
   async cover(path: string): Promise<CoverAnswer> {
-    await this.entry(path)?.busy;
+    await this.entry(path)?.opened;
     const e = this.entries.get(path);
     if (e?.book?.cover) return { size: e.book.cover.size };
     return { trouble: this.noCover(path) ?? 'this book could not be opened.' };
@@ -145,12 +147,13 @@ export class BookShelf {
     }
     if (e && e.stamp !== file.stamp) { this.drop(e); e = undefined; }
     if (!e) {
-      e = { stamp: file.stamp, book: null, trouble: null, others: [], stale: true, busy: null };
+      e = { stamp: file.stamp, book: null, trouble: null, others: [], stale: true, opened: Promise.resolve(), busy: null };
       this.entries.set(path, e);
     }
     if (e.stale && !e.busy) {
       const mine = e, first = !mine.book && !mine.trouble;
-      const run = first ? (this.queue = this.queue.then(() => this.read(path, mine, file.size))) : this.reread(path, mine);
+      if (first) mine.opened = this.queue = this.queue.then(() => this.read(path, mine, file.size));
+      const run = first ? mine.opened.then(() => this.reread(path, mine)) : this.reread(path, mine);
       mine.busy = run.finally(() => {
         mine.busy = null;
         // (Asked to look again while this one ran.)
@@ -177,16 +180,20 @@ export class BookShelf {
     } catch (err) {
       e.trouble = err instanceof BookError ? err.message.replace(/^Forma: /, '') : 'this book could not be opened.';
     }
-    await this.reread(path, e);
     if (this.current(path, e)) this.told([path]);
   }
 
   private async reread(path: string, e: Entry): Promise<void> {
     e.stale = false;
     if (!e.book) return;
-    const others = await this.source.readings(path, e.book.md5).catch(() => e.others);
-    if (!this.current(path, e) || JSON.stringify(others) === JSON.stringify(e.others)) return;
-    e.others = others;
-    this.told([path]);
+    const take = (others: Progress[]): void => {
+      if (!this.current(path, e) || JSON.stringify(others) === JSON.stringify(e.others)) return;
+      e.others = others;
+      this.told([path]);
+    };
+    // (A folder on a slow drive can come after the others, or not at all. What is known of it stays: of each file the newest.)
+    let some: Progress[] = [];
+    const known = (): Progress[] => [...some, ...e.others].sort((a, b) => b.at - a.at).filter((p, i, all) => all.findIndex((q) => q.file === p.file) === i);
+    take(await this.source.readings(path, e.book.md5, (s) => { some = s; take(known()); }).catch(known));
   }
 }

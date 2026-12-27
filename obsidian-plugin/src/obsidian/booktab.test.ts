@@ -23,6 +23,8 @@ function vault(files: Record<string, string>): Parameters<typeof bookReadings>[0
 /** A computer whose disk has none of these folders. */
 const computer = { req: () => ({ promises: { access: async () => { throw new Error('not there'); } } }), os: 'linux' };
 
+(globalThis as { window?: unknown }).window ??= globalThis;
+
 void (async () => {
   const found = async (files: Record<string, string>, book: string, books: string): Promise<number | undefined> => (await bookReadings(vault(files), computer, book, books, M, NOW))[0]?.percent;
   const in_ = { 'Books/.reading/progress-phone.json': file };
