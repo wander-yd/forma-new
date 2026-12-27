@@ -291,7 +291,8 @@ export class MapStores {
   movedOutside(from: string, to: string): void {
     const entry = this.gone.get(from);
     // (Opened at its new place already: that one goes on, and has what the file has.)
-    if (entry && !this.entries.has(to) && !this.entries.has(from) && entry.saver instanceof FileSaver) {
+    if (entry && !entry.store) this.gone.delete(from); // (it went while it was being read: it is read anew at its new place)
+    else if (entry && !this.entries.has(to) && !this.entries.has(from) && entry.saver instanceof FileSaver) {
       this.gone.delete(from);
       entry.saver.reopen();
       this.entries.set(from, entry);

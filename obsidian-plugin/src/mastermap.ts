@@ -2,6 +2,8 @@
 // file is at the path any more (another program moved it, perhaps while Obsidian was closed), the one map that has that id
 // is it (docs/design/standalone-app.md §13). A path that has a file is always believed. No page, no Obsidian.
 
+import { isConflictCopy, syncOriginal } from './store/saves';
+
 export interface MasterHost {
   /** The path kept ('' : none picked) and the id kept with it ('' : not known yet). */
   now(): { path: string; id: string };
@@ -14,13 +16,29 @@ export interface MasterHost {
   tell(message: string): void;
 }
 
+/** Which of the maps [paths], all with the master map's central Node, is it: no conflict copy, and a .forma before the .xmind it was made from. */
+export function pickMaster(paths: readonly string[]): string | null {
+  const real = paths.filter((p) => !isConflictCopy(p) && syncOriginal(p) === null), forma = real.filter((p) => /\.forma$/i.test(p));
+  const of = forma.length > 0 ? forma : real;
+  return of.length === 1 ? of[0] : null;
+}
+
 export class MasterMap {
   private looking: Promise<void> | null = null;
+  /** Asked again while it looked: the path may be another by now. */
+  private again = false;
 
   constructor(private readonly host: MasterHost) {}
 
   /** Learns the id of the master map while its file is there, and finds the file by it when it is not. */
-  check(): Promise<void> { return (this.looking ??= this.look().finally(() => { this.looking = null; })); }
+  check(): Promise<void> {
+    if (this.looking) { this.again = true; return this.looking; }
+    return (this.looking = this.lookAll().finally(() => { this.looking = null; }));
+  }
+
+  private async lookAll(): Promise<void> {
+    do { this.again = false; await this.look(); } while (this.again);
+  }
 
   private async look(): Promise<void> {
     const { path, id } = this.host.now();

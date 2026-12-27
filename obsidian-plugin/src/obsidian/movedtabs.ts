@@ -2,8 +2,12 @@
 // new place, as they were (their name, the branch and place they showed).
 
 import type { App, WorkspaceLeaf } from 'obsidian';
+import { TAB_VIEW_KEY, readTabView } from '../space/viewmemory';
 
-interface Tab { leaf: WorkspaceLeaf; state: ReturnType<WorkspaceLeaf['getViewState']>; active: boolean }
+/** A file found this soon was moved in one go: its tab is in front again if it was. Later, he may be typing elsewhere. */
+const AT_ONCE_MS = 3000;
+
+interface Tab { leaf: WorkspaceLeaf; state: ReturnType<WorkspaceLeaf['getViewState']>; active: boolean; at: number }
 
 const fileOf = (leaf: WorkspaceLeaf): string | null => {
   const file = (leaf.getViewState().state as { file?: unknown } | undefined)?.file;
@@ -13,7 +17,7 @@ const fileOf = (leaf: WorkspaceLeaf): string | null => {
 export class MovedTabs {
   private readonly tabs = new Map<string, Tab[]>();
 
-  constructor(private readonly app: App, private readonly type: string) {}
+  constructor(private readonly app: App, private readonly type: string, private readonly now: () => number = () => Date.now()) {}
 
   /** [path] went, and may be found again: its tabs are remembered. Called before Obsidian closes them. */
   left(path: string): void {
@@ -21,7 +25,7 @@ export class MovedTabs {
     const tabs = this.app.workspace.getLeavesOfType(this.type).filter((l) => fileOf(l) === path);
     if (tabs.length === 0) return;
     const active = this.app.workspace.getMostRecentLeaf();
-    this.tabs.set(path, tabs.map((leaf) => ({ leaf, state: leaf.getViewState(), active: leaf === active })));
+    this.tabs.set(path, tabs.map((leaf) => ({ leaf, state: leaf.getViewState(), active: leaf === active, at: this.now() })));
   }
 
   /** It was not moved. */
@@ -32,13 +36,15 @@ export class MovedTabs {
     const tabs = this.tabs.get(from) ?? [];
     this.tabs.delete(from);
     const { workspace } = this.app;
-    for (const { leaf, state, active } of tabs) {
+    for (const { leaf, state, active, at } of tabs) {
       const open = new Set<WorkspaceLeaf>();
       workspace.iterateAllLeaves((l) => { open.add(l); });
-      const next = { ...state, state: { ...(state.state ?? {}), file: to }, active };
+      const view = readTabView(state.state); // where it looked, which counts only for the file it names
+      const next = { ...state, state: { ...(state.state ?? {}), file: to, ...(view?.path === from ? { [TAB_VIEW_KEY]: { ...view, path: to } } : {}) }, active: active && this.now() - at < AT_ONCE_MS };
+      const type = leaf.getViewState().type;
       if (!open.has(leaf)) await workspace.getLeaf('tab').setViewState(next);
       // Still there: empty, or with the file that went. Used for something else since, it is left alone.
-      else if (leaf.getViewState().type === 'empty' || fileOf(leaf) === from || fileOf(leaf) === null) await leaf.setViewState(next);
+      else if (type === 'empty' || (type === this.type && (fileOf(leaf) ?? from) === from)) await leaf.setViewState(next);
     }
   }
 }

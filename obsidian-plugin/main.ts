@@ -38,9 +38,9 @@ import { registerCommands } from './src/obsidian/commands';
 import { FormaKeys } from './src/obsidian/keys';
 import { obsidianKeys } from './src/obsidian/keysettings';
 import type { SavedKeys } from './src/formakeys';
-import { MasterMap } from './src/mastermap';
+import { MasterMap, pickMaster } from './src/mastermap';
 import { MovedTabs } from './src/obsidian/movedtabs';
-import { OutsideMoves } from './src/store/outsidemoves';
+import { MOVE_WINDOW_MS, OutsideMoves } from './src/store/outsidemoves';
 import { followCapture, parsePrefs } from './src/prefs';
 import { setLinkTitles } from './src/linktitle';
 import { oldRootTitle, rootTitle } from './src/store/rootname';
@@ -49,6 +49,7 @@ import { obsidianCopyHost } from './src/obsidian/searchcopy';
 import { NavigatorLink, type NavigatorApi } from './src/obsidian/navigator';
 import { PageMarks } from './src/store/pagemarks';
 import { restAWhile, sharedVaultIndex } from './src/vault/linkfiles';
+import { viewsOf } from './src/core/leaves';
 import type { FormaIndex } from './src/note/linkindex';
 import { obsidianLinks, obsidianVault } from './src/obsidian/vault';
 import { shareWire } from './src/obsidian/sharewire';
@@ -251,16 +252,20 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.captureMapId = id;
     await this.store({ captureMap: path, captureMapId: id });
     this.settingsTab?.refresh();
+    for (const v of viewsOf(this.app.workspace.getLeavesOfType(PLANNER_VIEW), PlannerView)) v.masterMoved();
   }
   private readonly master = new MasterMap({
     now: () => ({ path: this.captureMap, id: this.captureMapId }),
     keep: (path, id) => this.keepCaptureMap(path, id),
     exists: (path) => this.app.vault.getFileByPath(path) !== null,
     idOf: async (path) => (await this.index().peekOf(path))?.id ?? null,
-    find: (id) => this.index().rootFile(id),
+    find: async (id) => { await this.index().readAll(); return pickMaster(this.withRoot(id)); },
     tell: (message) => { new Notice(`Forma: ${message}`, 10000); },
   });
   async findCaptureMap(): Promise<void> { await this.master.check().catch(() => {}); }
+
+  /** The maps whose central Node is [id], as last read. */
+  private withRoot(id: string): string[] { return this.index().knownFiles().filter((f) => f.peek?.id === id).map((f) => f.path); }
 
   /** The one index of the vault's Forma files. */
   private index(): FormaIndex { return sharedVaultIndex(this.app.vault, new ObsidianFiles(this.app.vault), obsidianVault(this.app), restAWhile); }
@@ -399,6 +404,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     const moves = new OutsideMoves({
       knownId: (path) => this.stores.rootIdOf(path) ?? this.index().rootNow(path) ?? (path === this.captureMap && this.captureMapId !== '' ? this.captureMapId : null),
       readId: async (path) => (await this.index().peekOf(path))?.id ?? null,
+      withId: (id) => this.withRoot(id),
       exists: (path) => this.app.vault.getFileByPath(path) !== null,
       moved: (from, to) => {
         this.stores.movedOutside(from, to);
@@ -417,7 +423,10 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     }));
     this.registerEvent(this.app.vault.on('delete', (file) => {
       const maybeMoved = file instanceof TFile && moves.deleted(file.path);
-      if (maybeMoved) tabs.left(file.path); else forget(file.path);
+      if (maybeMoved) tabs.left(file.path);
+      // (A folder: the maps in it may have been moved with it, and take along what is kept for them.)
+      else if (file instanceof TFolder) { const { path } = file; void later(MOVE_WINDOW_MS).then(() => { if (!this.app.vault.getAbstractFileByPath(path)) forget(path); }); }
+      else forget(file.path);
       this.stores.deleted(file.path, maybeMoved);
       this.sharing.changed(file.path);
       this.copies.deleted(file.path, file instanceof TFolder);
@@ -431,7 +440,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     }));
     // Changed outside Forma (Syncthing, another app) or by Forma itself: an open map looks at the file (FS7, FS8).
     this.registerEvent(this.app.vault.on('modify', (file) => { moves.modified(file.path); this.stores.changedOutside(file.path); this.copies.changed(file.path); this.sharing.changed(file.path); }));
-    this.registerEvent(this.app.vault.on('create', (file) => { if (this.app.workspace.layoutReady) moves.created(file.path); this.stores.changedOutside(file.path); this.copies.changed(file.path); this.sharing.changed(file.path); }));
+    this.registerEvent(this.app.vault.on('create', (file) => { this.stores.changedOutside(file.path); if (this.app.workspace.layoutReady) moves.created(file.path); this.copies.changed(file.path); this.sharing.changed(file.path); }));
     // the note styles the views added, in the main window and in any pop-out window (src/note/css.ts)
     this.register(() => { removeNoteStyles(activeDocument); this.app.workspace.iterateAllLeaves((l) => removeNoteStyles(l.view.containerEl.ownerDocument)); });
     this.registerExtensions(MAP_EXTENSIONS, VIEW_TYPE);

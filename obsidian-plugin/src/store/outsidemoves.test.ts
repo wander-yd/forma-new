@@ -39,6 +39,7 @@ class World {
   readonly moves = new OutsideMoves({
     knownId: (p) => this.stores.rootIdOf(p) ?? this.known.get(p) ?? null,
     readId: async (p) => readMap(await this.files.readBytes(p)).sheets[0].rootTopic.id,
+    withId: (id) => [...this.data].filter(([p, b]) => p.endsWith('.forma') && b.length > 10 && readMap(b).sheets[0].rootTopic.id === id).map(([p]) => p),
     exists: (p) => this.data.has(p),
     moved: (from, to) => { this.moved.push(`${from} > ${to}`); this.stores.movedOutside(from, to); },
     back: (p) => this.stores.notMoved(p),
@@ -49,7 +50,7 @@ class World {
 
   /** The vault's events, as main.ts hands them on. */
   went(p: string): void { this.stores.deleted(p, this.moves.deleted(p)); }
-  came(p: string): void { this.moves.created(p); this.stores.changedOutside(p); }
+  came(p: string): void { this.stores.changedOutside(p); this.moves.created(p); }
 
   async pass(ms: number): Promise<void> {
     const end = this.time + ms;
@@ -157,6 +158,72 @@ async function run(): Promise<void> {
     await w.pass(MOVE_WINDOW_MS * 2);
     assert.deepEqual([w.moved, w.gone, w.told], [[], [], []]);
     assert.equal(w.stores.size, 0);
+  }
+
+  // The same, with something typed when it went and its tab closed: it is in the file, and nothing is told.
+  {
+    const w = new World();
+    w.data.set('Plan.forma', map('m', 'Plan', 'Plan.forma'));
+    const store = await w.stores.open('Plan.forma');
+    const bytes = w.data.get('Plan.forma')!;
+    w.data.delete('Plan.forma');
+    w.went('Plan.forma');
+    store.edit(titleA('typed last'));
+    w.stores.release(store);
+    await w.pass(100);
+    w.data.set('Plan.forma', bytes);
+    w.came('Plan.forma');
+    await w.pass(100);
+    await w.stores.settled();
+    assert.equal(aOf(w.data.get('Plan.forma')!), 'typed last');
+    assert.deepEqual(w.told, []);
+    await w.pass(MOVE_WINDOW_MS * 2);
+    assert.equal(w.stores.size, 0);
+  }
+
+  // A map and a copy of it moved together, their files arriving one at a time: each is taken for itself, by its name.
+  {
+    const w = new World();
+    const a = map('m', 'A'), copy = map('m', 'A copy');
+    for (const p of ['L/A.forma', 'L/A copy.forma']) w.known.set(p, 'm');
+    w.went('L/A.forma');
+    w.went('L/A copy.forma');
+    w.data.set('X/A copy.forma', copy);
+    w.came('X/A copy.forma');
+    await w.pass(200);
+    w.data.set('X/A.forma', a);
+    w.came('X/A.forma');
+    await w.pass(200);
+    assert.deepEqual(w.moved, ['L/A copy.forma > X/A copy.forma', 'L/A.forma > X/A.forma']);
+  }
+
+  // A copy that stays where it was: a file of another name is not taken for the one that went.
+  {
+    const w = new World();
+    w.data.set('A copy.forma', map('m', 'A copy'));
+    w.known.set('A.forma', 'm');
+    w.went('A.forma');
+    w.data.set('B.forma', map('m', 'B'));
+    w.came('B.forma');
+    await w.pass(200);
+    assert.deepEqual(w.moved, []);
+  }
+
+  // It went while it was being opened: that open fails, and the next one at its new place reads the file.
+  {
+    const w = new World();
+    const bytes = map('m', 'Plan', 'Plan.forma');
+    w.known.set('Plan.forma', 'm');
+    const opening = w.stores.open('Plan.forma').then(() => 'read', () => 'failed');
+    w.went('Plan.forma');
+    w.data.set('W/Plan.forma', bytes);
+    w.came('W/Plan.forma');
+    assert.equal(await opening, 'failed');
+    await w.pass(200);
+    assert.deepEqual(w.moved, ['Plan.forma > W/Plan.forma']);
+    const store = await w.stores.open('W/Plan.forma');
+    assert.equal(store.doc.sheets[0].rootTopic.title, 'Plan');
+    w.stores.release(store);
   }
 
   // Another map, a conflict copy, and two copies of the map: none is taken for the file that went.

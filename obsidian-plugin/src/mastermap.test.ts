@@ -1,6 +1,6 @@
 // The master map is found again by its central Node when another program moved its file. Run with `npm test`.
 import assert from 'node:assert/strict';
-import { MasterMap } from './mastermap';
+import { MasterMap, pickMaster } from './mastermap';
 
 function world(files: Record<string, string>, path: string, id: string) {
   const w = {
@@ -39,6 +39,17 @@ async function run(): Promise<void> {
     await c.master.check();
     assert.deepEqual([c.path, c.kept, c.told], ['Master.forma', 0, []]);
   }
+  // Another one is picked while the vault is read: its id is learnt too.
+  const e = world({ 'New.forma': 'n' }, 'Master.forma', 'gone');
+  const looking = e.master.check();
+  e.path = 'New.forma'; e.id = '';
+  await e.master.check();
+  await looking;
+  assert.deepEqual([e.path, e.id], ['New.forma', 'n']);
+  // Which of several files it is.
+  assert.equal(pickMaster(['Life/M.forma', 'M.xmind', 'M (conflict 2026-12-20 1312).forma', 'M.sync-conflict-20261227-101112-ABCDEFG.forma']), 'Life/M.forma');
+  assert.equal(pickMaster(['A.forma', 'B.forma']), null);
+  assert.equal(pickMaster(['A.xmind']), 'A.xmind');
   // None picked: nothing is looked for.
   const d = world({ 'B.forma': 'm' }, '', '');
   await d.master.check();

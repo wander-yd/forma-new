@@ -11,6 +11,8 @@ export interface MovesHost {
   knownId(path: string): string | null;
   /** The same, read from the file now; null: it cannot be read (yet). */
   readId(path: string): Promise<string | null>;
+  /** The maps in the vault now whose central Node is known to be [id]. */
+  withId(id: string): string[];
   /** Does the vault have a file at [path] now? */
   exists(path: string): boolean;
   /** The file [from] is the file [to] now. */
@@ -29,6 +31,9 @@ export const MOVE_WINDOW_MS = 60_000;
 const AGAIN_MS = [300, 1000, 3000, 10_000];
 
 const isMap = (path: string): boolean => /\.(?:forma|xmind)$/i.test(path) && !isConflictCopy(path) && syncOriginal(path) === null;
+
+const nameOf = (path: string): string => path.slice(path.lastIndexOf('/') + 1);
+const extOf = (path: string): string => path.slice(path.lastIndexOf('.') + 1).toLowerCase();
 
 interface Came { at: number; id: string | null; tries: number }
 
@@ -110,11 +115,15 @@ export class OutsideMoves {
     for (const [from, { id }] of [...this.left]) {
       if (this.host.exists(from)) { this.left.delete(from); this.host.back(from); continue; }
       const there = [...this.came].filter(([path, came]) => came.id === id && this.host.exists(path)).map(([path]) => path);
-      // Two that could be it (copies): which one is meant cannot be told, so none is followed.
-      if (there.length !== 1) continue;
+      // More files of that central Node (copies), gone or here: only the one with the same name is it for certain.
+      const others = [...this.left].filter(([path, l]) => path !== from && l.id === id).map(([path]) => path)
+        .concat(this.host.withId(id).filter((path) => path !== from && isMap(path) && extOf(path) === extOf(from) && !there.includes(path)));
+      const same = there.filter((path) => nameOf(path) === nameOf(from));
+      const sure = there.length === 1 && others.length === 0 ? there : same;
+      if (sure.length !== 1) continue;
       this.left.delete(from);
-      this.came.delete(there[0]);
-      this.host.moved(from, there[0]);
+      this.came.delete(sure[0]);
+      this.host.moved(from, sure[0]);
     }
     if (again >= 0 && this.left.size > 0) void this.host.wait(again).then(() => this.look());
   }
