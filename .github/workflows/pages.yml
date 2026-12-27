@@ -58,7 +58,9 @@ jobs:
           out=build/web/windows exe=Forma-Trial-Setup.exe
           mkdir -p "$out"
           newest() {
-            run=$(gh run list --workflow app.yml --branch main --status success --limit 1 --json databaseId,headSha,createdAt --jq '.[0] | "\(.databaseId) \(.headSha) \(.createdAt)"') || return 1
+            # (Not asked for by status: GitHub's search by status has left a successful run out for hours, web/pages.test.ts.)
+            run=$(gh run list --workflow app.yml --branch main --limit 30 --json databaseId,headSha,createdAt,conclusion --jq '[.[] | select(.conclusion == "success")][0] | select(.) | "\(.databaseId) \(.headSha) \(.createdAt)"') || return 1
+            [ -n "$run" ] || return 1
             rm -rf build/trial
             gh run download "${run%% *}" --name Forma-Trial-Windows --dir build/trial || return 1
             mv build/trial/*.exe "$out/$exe" && echo "commit and time: ${run#* }" > "$out/$exe.txt"
