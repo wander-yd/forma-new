@@ -124,6 +124,18 @@ async fn mkdir(app: State<'_, App>, folder: String, path: String) -> Answer<()> 
     with(&app, &folder, move |o| o.folder.mkdir(&path)).await
 }
 
+/// Another path for a file or folder; never over one that is there.
+#[tauri::command]
+async fn rename(app: State<'_, App>, folder: String, from: String, to: String) -> Answer<()> {
+    with(&app, &folder, move |o| o.folder.rename(&from, &to)).await
+}
+
+/// Takes an empty folder away.
+#[tauri::command]
+async fn rmdir(app: State<'_, App>, folder: String, path: String) -> Answer<bool> {
+    with(&app, &folder, move |o| o.folder.rmdir(&path)).await
+}
+
 #[tauri::command]
 async fn trash(app: State<'_, App>, folder: String, path: String) -> Answer<()> {
     with(&app, &folder, move |o| o.folder.trash(&path)).await
@@ -268,7 +280,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(App { started, open: Mutex::default(), watcher: Mutex::default(), closing: AtomicBool::new(false) })
-        .invoke_handler(tauri::generate_handler![walk, open_file, show_file, entries, exists, stat, read, write, mkdir, trash, lock_take, lock_leave, folder_saved, folder_pick, since_start, close])
+        .invoke_handler(tauri::generate_handler![walk, open_file, show_file, entries, exists, stat, read, write, mkdir, rename, rmdir, trash, lock_take, lock_leave, folder_saved, folder_pick, since_start, close])
         .setup(|app| {
             let (new_window, navigation) = (app.handle().clone(), app.handle().clone());
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

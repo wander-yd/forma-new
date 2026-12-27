@@ -42,6 +42,9 @@ export class MapStore {
   /** The views are drawing an undo or redo step now. */
   stepping = false;
 
+  /** The changes of [follow], oldest first; an undo step says how many of them its snapshot has. */
+  private follows: ((sheets: XmindDoc['sheets']) => boolean)[] = [];
+
   /** The map as a snapshot, kept true by a walk of the map each time it is asked for (I7b). */
   private readonly live: LiveSnapshot;
 
@@ -112,7 +115,7 @@ export class MapStore {
     this.doc.entries = next.entries;
     this.revision++;
     const had = this.history.canUndo || this.history.canRedo;
-    this.history.clear();
+    this.restartUndo();
     for (const v of [...this.views]) v.changed();
     return had;
   }
@@ -134,7 +137,7 @@ export class MapStore {
   /** One undo step: the map as it was before the edit ([before], from snapshot()), and what was selected then. */
   record(before: Sheets, selected: string | null): void {
     this.revision++;
-    this.history.record(this.live.keep(before), selected);
+    this.history.record(this.live.keep(before), selected, this.follows.length);
   }
 
   /**
@@ -143,6 +146,20 @@ export class MapStore {
    * read of the other file takes them again.
    */
   derived(): void { this.revision++; }
+
+  /**
+   * [change] follows files that moved (the paths in the map's links, moves/links.ts): no undo step, and the map is
+   * saved. An undo to a step from before gets the same change, or its links would lead nowhere again. Whether anything
+   * was changed.
+   */
+  follow(change: (sheets: XmindDoc['sheets']) => boolean): boolean {
+    this.settle(null);
+    if (!change(this.doc.sheets)) return false;
+    if (this.history.canUndo || this.history.canRedo) this.follows.push(change);
+    this.derived();
+    this.changed(null);
+    return true;
+  }
 
   /**
    * The text of an .md that the map shows came from outside (EM2): the views draw it. No undo step and no save: the
@@ -167,7 +184,7 @@ export class MapStore {
   step(redo: boolean, selected: string | null): { selected: string | null } | undefined {
     if (!(redo ? this.history.canRedo : this.history.canUndo)) return undefined;
     const now = this.live.keep(this.snapshot());
-    const r = redo ? this.history.redo(now, selected) : this.history.undo(now, selected);
+    const r = redo ? this.history.redo(now, selected, this.follows.length) : this.history.undo(now, selected, this.follows.length);
     if (!r) return undefined;
     // The page's place in the page list is no undo step (page-tree.md §5): it stays as it is now whatever is taken back.
     const place = this.doc.sheets[0]?.rootTopic?.[TREE_KEY];
@@ -177,6 +194,7 @@ export class MapStore {
     this.live.put(r.snap);
     keepDocs(this.doc.sheets, till); // the text of an .md changed elsewhere since that step is no part of it (EM2)
     keepPlace(this.doc, place);
+    for (const change of this.follows.slice(r.follows)) change(this.doc.sheets);
     this.revision++;
     return { selected: r.selected };
   }
@@ -201,7 +219,10 @@ export class MapStore {
    * The undo and redo of this map start again from the map as it is (as after a newer file is read from disk). For what
    * changed in the file from outside the undo: Nodes moved to or from another file (mapview/doors.ts).
    */
-  restartUndo(): void { this.history.clear(); }
+  restartUndo(): void {
+    this.history.clear();
+    this.follows = [];
+  }
 
   /** Names the file after the central Node once, and from then on it follows (FN13). */
   nameFileAfterRoot(): void { this.saver.nameAfterRoot?.(); }

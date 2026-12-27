@@ -9,6 +9,7 @@ import { fileKind } from '../src/attach/embed';
 import { MAP_EXTENSIONS } from '../src/forma';
 import { uniqueName } from '../src/attach/names';
 import type { Links, Vault, VaultEvent, VaultFile } from '../src/core/platform';
+import { Paths } from '../src/moves/links';
 import type { ShellFiles } from './places';
 
 /** Files bigger than this are not loaded as a picture or video address (the page would hold the whole file). */
@@ -53,6 +54,8 @@ export function attachmentFolder(setting: unknown, from: string): string {
 export class WebVault implements Vault {
   private readonly index = new Map<string, VaultFile>();
   private readonly blobs = new Map<string, string>();
+  /** The files of the list as links find them; null: the list changed since. */
+  private paths: Paths | null = null;
   private readonly probing = new Set<string>();
   /** Files the screen asked for that were not there: when one comes, it is told. */
   private readonly missed = new Set<string>();
@@ -135,7 +138,7 @@ export class WebVault implements Vault {
     for (const f of files) {
       const name = nameOf(f.path);
       if (this.index.has(f.path) || !(MAP_EXTENSIONS.includes(extOf(name)) || extOf(name) === 'md')) continue;
-      this.index.set(f.path, entryOf(f.path, f.mtime, f.size));
+      this.put(entryOf(f.path, f.mtime, f.size));
       added++;
     }
     if (added > 0) for (const l of [...this.listeners]) l('index');
@@ -151,9 +154,14 @@ export class WebVault implements Vault {
   written(path: string, bytes: Uint8Array, mtime: number): void {
     const name = nameOf(path);
     const isNew = !this.index.has(path);
-    this.index.set(path, entryOf(path, mtime, bytes.byteLength));
+    this.put(entryOf(path, mtime, bytes.byteLength));
     if (needsAddress(name)) this.setBlob(path, bytes);
     this.fire(isNew ? 'create' : 'modify', path);
+  }
+
+  /** The file of the list that a link's words mean, as Obsidian reads them (moves/links.ts); null when none does. */
+  named(text: string, from: string): string | null {
+    return (this.paths ??= new Paths(this.index.keys())).find(text.split('#')[0], from);
   }
 
   /** The vault's own paths of files whose names mean [text] seen from [from] (the screen's rule: the path, next to the map, or by name). */
@@ -162,7 +170,7 @@ export class WebVault implements Vault {
     if (t === '') return [];
     const out: string[] = [];
     const add = (p: string | null): void => { if (p !== null && p !== '' && !out.includes(p)) out.push(p); };
-    for (const base of [dirOf(from), '']) {
+    for (const base of t.startsWith('/') ? [''] : [dirOf(from), '']) { // ("/Plan": from the top, never the one beside the file)
       const p = cleanPath(join(base, t));
       add(p);
       if (p !== null && extOf(nameOf(t)) === '') { add(`${p}.forma`); add(`${p}.md`); }
@@ -179,8 +187,8 @@ export class WebVault implements Vault {
     const t = text.split('#')[0].trim();
     if (t === '') return null;
     const wanted = new Set([t, `${t}.forma`, `${t}.md`].map((n) => n.toLowerCase()));
-    const known = [...this.index.values()].find((f) => wanted.has(f.name.toLowerCase()) || wanted.has(f.path.toLowerCase()));
-    if (known) return known.path;
+    const known = this.named(text, from);
+    if (known !== null) return known;
     return this.search((n) => wanted.has(n.toLowerCase()));
   }
 
@@ -222,13 +230,19 @@ export class WebVault implements Vault {
     if (changed && needsAddress(name) && size <= MAX_BLOB) {
       try { this.setBlob(path, await this.files.readBytes(path)); } catch { return; }
     }
-    this.index.set(path, entry);
+    this.put(entry);
     this.missed.delete(path);
     if (changed) this.fire(old ? 'modify' : 'create', path);
   }
 
+  private put(entry: VaultFile): void {
+    if (!this.index.has(entry.path)) this.paths = null;
+    this.index.set(entry.path, entry);
+  }
+
   private forget(path: string): void {
     if (!this.index.delete(path)) return;
+    this.paths = null;
     const url = this.blobs.get(path);
     if (url) { URL.revokeObjectURL(url); this.blobs.delete(path); }
     this.fire('delete', path);
@@ -285,8 +299,7 @@ export function webLinks(vault: WebVault, open: (path: string, anchor?: string, 
     },
     resolve(text, from) {
       for (const p of vault.candidates(text, from)) if (vault.list().some((f) => f.path === p)) return p;
-      const t = text.split('#')[0].trim().toLowerCase();
-      return vault.list().find((f) => f.name.toLowerCase() === t || f.name.toLowerCase() === `${t}.forma` || f.name.toLowerCase() === `${t}.md`)?.path ?? null;
+      return vault.named(text, from);
     },
     textFor(path) {
       const name = nameOf(path);

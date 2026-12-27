@@ -267,6 +267,49 @@ impl Folder {
         fs::metadata(&to).map(|m| stat_of(&m)).map_err(|e| told(path, e))
     }
 
+    /// Gives the file or folder at `from` the path `to`, in one step. Never over anything that is there (only the case of its
+    /// own name may change), never into itself, and `to`'s folder must be there. A link is not moved: what it leads to would be.
+    pub fn rename(&self, from: &str, to: &str) -> Result<()> {
+        let (old, new) = (self.spot(from)?, self.spot(to)?);
+        match fs::symlink_metadata(&old) {
+            Ok(m) if m.file_type().is_symlink() => return Err(format!("{from} is a link to another place")),
+            Ok(_) => {}
+            Err(e) => return Err(told(from, e)),
+        }
+        if new.starts_with(&old) && new != old {
+            return Err(format!("{from} cannot be moved into itself"));
+        }
+        if let Ok(there) = fs::symlink_metadata(&new) {
+            // (Where the case of a name counts for nothing, its own name in another case is there.)
+            let itself = !there.file_type().is_symlink() && fs::canonicalize(&new).ok().is_some_and(|n| fs::canonicalize(&old).ok() == Some(n));
+            if !itself {
+                return Err(format!("There is already something at {to}"));
+            }
+        }
+        if new == old {
+            return Ok(());
+        }
+        busy(|| move_to(&old, &new)).map_err(|e| told(from, e))
+    }
+
+    /// Takes the folder at `path` away when nothing is in it: whether it went.
+    pub fn rmdir(&self, path: &str) -> Result<bool> {
+        let at = self.spot(path)?;
+        if !fs::symlink_metadata(&at).is_ok_and(|m| m.is_dir()) || fs::read_dir(&at).map_err(|e| told(path, e))?.next().is_some() {
+            return Ok(false);
+        }
+        fs::remove_dir(&at).map(|()| true).map_err(|e| told(path, e)) // (it takes none that has something in it by now)
+    }
+
+    /// Where `path` itself is, with its name as given: the folder it is in, wherever links lead, and that name in it.
+    fn spot(&self, path: &str) -> Result<PathBuf> {
+        if !named(path, true) {
+            return Err(format!("not a path in the folder: {path}"));
+        }
+        let (up, name) = path.rsplit_once('/').unwrap_or(("", path));
+        Ok(if up.is_empty() { self.root.clone() } else { self.at(up, true)? }.join(name))
+    }
+
     /// Moves the file at `path` to the folder .trash at the top (Obsidian's own trash folder), where it can be found again.
     /// Nothing happens when it is not there.
     pub fn trash(&self, path: &str) -> Result<()> {
@@ -359,6 +402,29 @@ fn put(at: &Path, data: &[u8]) -> std::io::Result<()> {
         return Err(std::io::Error::other("the disk did not take all of it"));
     }
     Ok(())
+}
+
+/// Renames `old` to `new` in one step that fails when there is something at `new` (std's own takes its place).
+#[cfg(windows)]
+fn move_to(old: &Path, new: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let wide = |p: &Path| p.as_os_str().encode_wide().chain([0]).collect::<Vec<u16>>();
+    let (old, new) = (wide(old), wide(new));
+    // SAFETY: both are ended by a zero and live until the call is done.
+    if unsafe { MoveFileExW(old.as_ptr(), new.as_ptr(), 0) } == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// The same where the app is not used yet: a file takes a name that is taken for it first; a folder never takes the place of one with something in it.
+#[cfg(not(windows))]
+fn move_to(old: &Path, new: &Path) -> std::io::Result<()> {
+    if !fs::metadata(old)?.is_file() {
+        return fs::rename(old, new);
+    }
+    if fs::canonicalize(new).is_err() {
+        fs::OpenOptions::new().write(true).create_new(true).open(new)?;
+    }
+    fs::rename(old, new)
 }
 
 /// Does `work`, again after a moment while another program has the file (a virus scanner, a sync).

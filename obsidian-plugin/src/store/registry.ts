@@ -10,7 +10,7 @@ import { FileSaver } from './filesaver';
 import { docTopics } from './fold';
 import { MapStore, type StoreView } from './mapstore';
 import { ReadOnlySaver, type SaverOptions } from './saver';
-import { MemoryVersions, isConflictCopy, syncOriginal } from './saves';
+import { MemoryVersions, isConflictCopy, movedPath, syncOriginal } from './saves';
 import { namesOf } from './filename';
 import { isPage } from '../page';
 import { FUSE_NOTICE } from './livesnap';
@@ -311,6 +311,33 @@ export class MapStores {
     this.kept.delete(path);
     if (store.saver instanceof FileSaver) store.saver.notComing();
     this.release(store);
+  }
+
+  /** The maps open here, and the .md files they show, that are at [path] or in the folder [path]. */
+  openAt(path: string): string[] { return [...this.entries.keys()].filter((p) => movedPath(p, path, path) !== null).concat(this.md.at(path)); }
+
+  /**
+   * The map at [path] follows files that moved ([moves], done already): the .md files it shows are found where they are
+   * now, and [change] does the rest (its links, moves/links.ts). No undo step (MapStore.follow). Whether the file has it.
+   */
+  async follow(path: string, moves: readonly { from: string; to: string }[], change: (sheets: RawSheet[]) => boolean): Promise<boolean> {
+    const store = await this.open(path);
+    try {
+      if (store.readOnly) return true; // (a conflict copy: what it has is merged into its map, whose links follow)
+      for (const m of moves) this.md.renamed(m.from, m.to);
+      await store.idle();
+      const failed = store.saver.failures;
+      store.follow(change);
+      await store.idle();
+      return store.saver.failures === failed;
+    } finally {
+      this.release(store);
+    }
+  }
+
+  /** The .md at [path] follows files that moved: [change] is made in its text as it is now, also where a map shows it. Whether the file has it. */
+  followNote(path: string, change: (text: string) => string): Promise<boolean> {
+    return this.md.change(path, change, () => (this.options.now?.() ?? new Date()).getTime());
   }
 
   /** The id of the central Node of the map open at [path]; null when it is not open. */

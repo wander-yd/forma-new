@@ -501,6 +501,27 @@ export class MdFiles {
     void this.byPath.get(to)?.read(); // a map waited for a file of this name, or it took the place of the one there
   }
 
+  /** The files held now that are at [path], or in the folder [path]. */
+  at(path: string): string[] { return [...this.byPath.keys()].filter((p) => movedPath(p, path, path) !== null); }
+
+  /**
+   * [change] made in the text of the file at [path], whoever shows it: false when it could not be. Only what [change] does
+   * is written over what the file has at that moment.
+   */
+  async change(path: string, change: (text: string) => string, now: () => number): Promise<boolean> {
+    const user: MdUser = { mdChanged: () => {}, mdMoved: () => {} };
+    const md = this.open(path, user);
+    try {
+      await md.read();
+      const { text } = md;
+      if (typeof text !== 'string') return false;
+      const next = change(text);
+      return next === text || (await md.write({ text: next, base: text, at: now() }, user)).ok;
+    } finally {
+      this.close(md, user);
+    }
+  }
+
   /** Resolves once everything asked for so far is done. */
   async idle(): Promise<void> { await Promise.all([...this.byPath.values()].map((m) => m.idle())); }
 
