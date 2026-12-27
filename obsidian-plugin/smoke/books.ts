@@ -6,7 +6,8 @@ import { type OwnReading, readingOf } from '../src/books/ownprogress';
 import { type Progress } from '../src/books/progressfile';
 import { BookReader } from '../src/books/reader';
 import { MarkFinder } from '../src/books/markplace';
-import type { MarkPlace } from '../src/books/marks';
+import { BookMarks, OwnMarks } from '../src/books/ownmarks';
+import { type MarkPlace, ownMarksName, parseMarks } from '../src/books/marks';
 import { rangeBetween, spotAt } from '../src/books/spots';
 import { DOT, attacks, makeBook, page } from '../src/books/book.samples';
 
@@ -68,11 +69,33 @@ function phoneRead(spine: number, progression: number, ago = 0, finished = false
   readings = [{ md5: 'm', title: '', author: null, percent: Math.round((spine - 1 + progression) * 33), fraction: null, at: Date.now() - ago, finished, href: `OPS/c${spine}.xhtml`, spine, progression, file: 'progress-phone.json', device: null }];
 }
 
+/** The highlights files of this device, kept in the page (as the .reading folder has them). */
+const markFiles = new Map<string, string>(), markStore = new Map<string, string>();
+let ids = 0, lastColour: string | null = null;
+const ownMarks = (): OwnMarks => new OwnMarks({
+  kept: { get: (k) => markStore.get(k) ?? null, set: (k, v) => { markStore.set(k, v); } },
+  id: () => 'pc', device: 'pc',
+  read: async () => {
+    const marks = [...markFiles].flatMap(([name, text]) => parseMarks(text, name, 'm') ?? []);
+    return { marks, own: marks.filter((m) => m.file === ownMarksName('pc')), file: ownMarksName('pc') };
+  },
+  file: async () => ({
+    path: ownMarksName('pc'),
+    read: async () => markFiles.get(ownMarksName('pc')) ?? null,
+    write: async (text) => { markFiles.set(ownMarksName('pc'), text); },
+    putAside: async () => {},
+  }),
+  gone: async () => false,
+  now: () => Date.now(),
+  later: (run) => { const t = setTimeout(run, 10); return () => { clearTimeout(t); }; },
+  failed: () => {}, damaged: () => {},
+});
+
 /** Opens the reader in a box of its own, as a tab would hold it; [forget]: this device has not read the book. */
 async function read(forget = false, pictures: boolean | 'last' | 'closing' | 'sources' = false): Promise<void> {
   reader?.destroy();
   told = [];
-  if (forget) { kept.clear(); readings = []; }
+  if (forget) { kept.clear(); readings = []; markFiles.clear(); markStore.clear(); }
   document.body.textContent = '';
   document.body.style.margin = '0';
   const host = document.createElement('div');
@@ -86,6 +109,12 @@ async function read(forget = false, pictures: boolean | 'last' | 'closing' | 'so
     icon: (el, name) => { el.textContent = name; },
     web: (url) => { webs.push(url); },
     now: () => Date.now() + clock.ahead,
+    marking: (finder) => ({
+      marks: new BookMarks(ownMarks(), () => 'clocks.epub', { md5: 'm', title: book.title, author: '' }, finder, () => `smoke-mark-${++ids}`),
+      device: 'pc',
+      lastColour: () => lastColour,
+      rememberColour: (c) => { lastColour = c; },
+    }),
   });
   await reader.start();
   reader.focus();
@@ -154,4 +183,7 @@ function marks(count: number): { named: number; wrong: string[]; ruby: string | 
 }
 
 (window as unknown as { books: object }).books = { hits, followed, draw, poke, attacks, ANCHOR, page, marks };
-(window as unknown as { reading: object }).reading = { read, clock, phoneRead, seen, webs, kept, told: () => told, check: () => reader!.check(), openAt: (chapter: string, at: number) => reader!.openAt({ chapter, at }) };
+(window as unknown as { reading: object }).reading = { read, clock, phoneRead, seen, webs, kept, told: () => told, check: () => reader!.check(), openAt: (chapter: string, at: number) => reader!.openAt({ chapter, at }),
+  /** What this device's highlights file has. */
+  marked: () => (parseMarks(markFiles.get(ownMarksName('pc')) ?? '{}', ownMarksName('pc'), 'm') ?? []).map((m) => `${m.deleted ? 'deleted ' : ''}${m.text} ${m.colour}${m.note ? ` "${m.note}"` : ''}`),
+  painted: () => [...CSS.highlights].filter(([name]) => name.startsWith('forma-hl-')).map(([name, h]) => `${name.split('-').pop()}: ${[...h].map(String).join(' | ')}`).sort() };

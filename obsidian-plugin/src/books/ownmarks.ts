@@ -302,12 +302,14 @@ export class BookMarks {
     return shownMarks(this.all.values(), this.finder.place).sort(by);
   }
 
-  /** Marks [place] (MarkFinder.name). Where these words are marked already, that highlight changes. */
-  add(place: MarkPlace, look: { colour: MarkColour; note: string; chapter: string | null }): void {
+  /** Marks [place] (MarkFinder.name). Where these words are marked already, that highlight changes: it is returned as it was. Else the id of the new one. */
+  add(place: MarkPlace, look: { colour: MarkColour; note: string; chapter: string | null }): ShownMark<Passage> | string {
     this.sync();
     const there = atSamePlace(this.all.values(), place, this.finder.place), shown = shownMarks(there, this.finder.place)[0];
-    if (shown) { this.change(shown, look.note === '' ? { colour: look.colour } : { colour: look.colour, note: look.note }); return; }
-    this.put([newMark(this.makeId(), place, look, this.own.now(), there, this.own.by)]);
+    if (shown) { this.change(shown, look.note === '' ? { colour: look.colour } : { colour: look.colour, note: look.note }); return shown; }
+    const mark = newMark(this.makeId(), place, look, this.own.now(), there, this.own.by);
+    this.put([mark]);
+    return mark.id;
   }
 
   /** Changes or deletes [shown], as it is now: it can have changed since it was listed. */

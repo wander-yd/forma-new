@@ -46,6 +46,7 @@
     "src/books/epub.ts",
     "src/books/find.ts",
     "src/books/follow.ts",
+    "src/books/markacts.ts",
     "src/books/markplace.ts",
     "src/books/marks.ts",
     "src/books/markup.ts",

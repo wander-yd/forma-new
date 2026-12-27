@@ -8,33 +8,20 @@ import type { BookLink, CleanEl } from './clean';
 import { ANCHOR, drawChapter } from './draw';
 import type { Book } from './epub';
 import { type ChapterText, type Match, chapterText, findIn, foldQuery } from './find';
+import { MarkFinder, type Passage } from './markplace';
+import { MarkTools } from './marktools';
+import { ensureStyles } from './readercss';
+import type { ReaderHost } from './readerhost';
 import { type Offer, type OwnPlace, PLACE_KEY, ago, canCount, finishedThere, onOpen, ownAt, parseOwn, percentWords, samePlace, startOf, trusted, whileOpen } from './follow';
 import { Pages } from './pages';
 import { type Place, endsWith, lastChapter } from './percent';
 import type { Progress } from './progressfile';
-import { quoteLines, rangeAt, shareOf } from './quote';
-import { type BookQuote, type BookSpot, QUOTE_TYPE } from './spot';
+import { linesOf, rangeAt, selectionIn, shareOf } from './quote';
+import { type BookSpot, QUOTE_TYPE } from './spot';
 import { rangeBetween } from './spots';
 
-export interface ReaderHost {
-  /** What this device keeps. */
-  kept: { get(key: string): string | null; set(key: string, value: string): void };
-  /** What other devices say about this book, the newest first. */
-  readings(early?: (some: Progress[]) => void): Promise<Progress[]>;
-  /** Where this device is in the book now, for the other devices. Also told when the book opens, in case it was not written then. */
-  progress(own: OwnPlace): void;
-  icon(el: HTMLElement, name: string): void;
-  /** A web link of the book was pressed: say where it goes before going. */
-  web(url: string): void;
-  /** Words of the book as they go to a note, with a link back. Left out: they are copied and dragged as they are. */
-  quote?(q: BookQuote): string;
-  /** Open the file in the computer's own app. */
-  elsewhere?(): void;
-  now(): number;
-}
-
 /** Where to show a chapter: a share of it, its last page, a named place in it, or the words found. */
-type Target = { at: number } | { end: true } | { anchor: string } | { found: Match } | { words: number };
+type Target = { at: number } | { end: true } | { anchor: string } | { found: Match } | { words: number } | { passage: Passage };
 /** A place that was left, for the way back: whether it was the end of the book, or only looked at ([BookReader.ended], [looked]). */
 type Left = Place & { ended: boolean; looked: boolean; unasked: OwnPlace | null };
 type Panel = 'contents' | 'find' | 'size';
@@ -46,55 +33,6 @@ const MOST_FOUND = 200;
 /** The longest the other devices' files are waited for before the book shows (ms). */
 const WAIT = 2000;
 const SIZE_KEY = 'forma-book-size';
-const STYLE_ID = 'forma-book-styles';
-
-const CSS = `
-.fn-book { position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; overflow: hidden; background: var(--forma-background-primary, #fff); color: var(--forma-text-normal, #222); }
-.fn-book:focus { outline: none; }
-.fn-book-head, .fn-book-foot { display: flex; flex: none; align-items: center; gap: 4px; padding: 2px 8px; font: 14px var(--forma-font-interface, sans-serif); }
-.fn-book-foot { justify-content: center; }
-.fn-book-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; color: var(--forma-text-muted, #666); }
-.fn-book-where { min-width: 160px; text-align: center; color: var(--forma-text-muted, #666); }
-.fn-book .fn-book-btn { display: flex; flex: none; align-items: center; justify-content: center; min-width: 44px; height: 44px; margin: 0; padding: 0 8px; border: none; border-radius: 8px; background: transparent; box-shadow: none; color: inherit; font-size: 16px; cursor: pointer; }
-.fn-book .fn-book-btn:hover { background: var(--forma-background-modifier-hover, rgba(0,0,0,0.07)); }
-.fn-book .fn-book-btn:disabled { opacity: 0.35; cursor: default; }
-.fn-book-btn svg { width: 20px; height: 20px; }
-.fn-book-bar { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 2px 8px; background: var(--forma-background-secondary, #f3f3f3); font: 14px var(--forma-font-interface, sans-serif); }
-.fn-book-bar[hidden] { display: none; }
-.fn-book .fn-book-bar > .fn-book-btn[data-book="go"], .fn-book .fn-book-bar > .fn-book-btn[data-book="back"], .fn-book .fn-book-bar > .fn-book-btn[data-book="elsewhere"] { border: 1px solid var(--forma-background-modifier-border, #ccc); height: 36px; font-size: 14px; }
-.fn-book-area { position: relative; flex: 1; min-height: 0; overflow: hidden; }
-.fn-book-frame { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); overflow: hidden; }
-.fn-book-flow { column-fill: auto; font-family: var(--forma-font-text, serif); line-height: 1.65; overflow-wrap: break-word; user-select: text; -webkit-user-select: text; }
-.fn-book-flow img { max-width: 100%; max-height: var(--fn-page-h); height: auto; object-fit: contain; }
-.fn-book-flow table { max-width: 100%; border-collapse: collapse; }
-.fn-book-flow td, .fn-book-flow th { border: 1px solid var(--forma-background-modifier-border, #ccc); padding: 2px 6px; }
-.fn-book-flow pre { white-space: pre-wrap; }
-.fn-book-flow [role="link"] { color: var(--forma-text-accent, #2a63c5); text-decoration: underline; cursor: pointer; }
-.fn-book-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 24px; color: var(--forma-text-muted, #666); text-align: center; pointer-events: none; }
-.fn-book-msg[hidden] { display: none; }
-.fn-book-panel { position: absolute; top: 0; bottom: 0; left: 0; z-index: 2; display: flex; flex-direction: column; width: min(340px, 100%); overflow: hidden; background: var(--forma-background-secondary, #f3f3f3); box-shadow: 2px 0 12px rgba(0,0,0,0.2); font: 14px var(--forma-font-interface, sans-serif); }
-.fn-book-panel[hidden] { display: none; }
-.fn-book-panel input { flex: none; margin: 8px; height: 36px; font-size: 16px; }
-.fn-book-list { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 8px 16px; }
-.fn-book .fn-book-line { display: block; width: 100%; min-height: 36px; height: auto; margin: 0; padding: 6px 8px; border: none; border-radius: 6px; background: transparent; box-shadow: none; color: inherit; text-align: left; white-space: normal; font: inherit; cursor: pointer; }
-.fn-book .fn-book-line:hover { background: var(--forma-background-modifier-hover, rgba(0,0,0,0.07)); }
-.fn-book .fn-book-line[aria-current="true"] { font-weight: 600; }
-.fn-book .fn-book-line:disabled { opacity: 0.6; cursor: default; }
-.fn-book-line small { display: block; color: var(--forma-text-muted, #666); }
-.fn-book-note { padding: 6px 8px; color: var(--forma-text-muted, #666); }
-.fn-book-sizes { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 12px; }
-`;
-
-function ensureStyles(doc: Document): void {
-  let el = doc.getElementById(STYLE_ID);
-  if (!el) {
-    el = doc.createElement('style');
-    el.id = STYLE_ID;
-    doc.head.appendChild(el);
-  }
-  if (el.textContent !== CSS) el.textContent = CSS;
-}
-
 /** The CSS Custom Highlight of the window, where there is one. */
 interface Marks { Highlight?: new (...r: Range[]) => unknown; CSS?: { highlights?: { set(name: string, h: unknown): void; delete(name: string): void } } }
 
@@ -154,6 +92,9 @@ export class BookReader {
   private readonly mark: string;
   private readonly markStyle: HTMLStyleElement;
   private readonly wheel = new WheelTurn();
+  private marks: MarkTools | null = null;
+  /** Which of the two lists ☰ shows. */
+  private tab: 'contents' | 'highlights' = 'contents';
   private watched: ResizeObserver | null = null;
   private started = false;
   private gone = false;
@@ -198,6 +139,20 @@ export class BookReader {
     if (book.fixed) this.el.append(this.fixedBar());
     this.el.append(this.bar, this.area, foot, this.markStyle);
     root.append(this.el);
+    if (host.marking) {
+      const finder = new MarkFinder(book.chapters, (i) => book.chapter(i));
+      this.marks = new MarkTools({
+        area: this.area, frame,
+        doc: () => this.doc,
+        shown: () => (this.drawn ? { chapter: this.chapter, page: this.drawn } : null),
+        nameOf: (c) => this.nameOf(c),
+        button: (id, label, icon, run) => this.button(id, label, icon, run),
+        words: (range) => this.wordsOf(range),
+        focus: () => this.focus(),
+        changed: () => this.listChanged(),
+        now: () => this.host.now(),
+      }, host.marking(finder), finder);
+    }
 
     this.el.addEventListener('keydown', (e) => this.key(e));
     this.area.addEventListener('wheel', (e) => this.roll(e), { passive: false });
@@ -206,12 +161,13 @@ export class BookReader {
     this.flow.addEventListener('error', () => this.layout(true), true);
     // Words copied or dragged out of the book take a link back to their chapter (§3).
     this.el.addEventListener('copy', (e) => {
-      const words = (e.target as HTMLElement).tagName === 'INPUT' ? null : this.selected();
+      const words = ['INPUT', 'TEXTAREA'].includes((e.target as HTMLElement).tagName) ? null : this.selected();
       if (words === null || !e.clipboardData) return;
       e.preventDefault();
       e.clipboardData.setData('text/plain', words);
     });
     this.flow.addEventListener('dragstart', (e) => {
+      this.marks?.close();
       const words = this.selected(e.target as Node);
       if (words === null || !e.dataTransfer) return;
       e.dataTransfer.clearData();
@@ -223,18 +179,15 @@ export class BookReader {
 
   /** The words selected on the page, as they go to a note; null when none are. [dragged]: what is being dragged, which must be among them. */
   private selected(dragged?: Node): string | null {
-    const selection = this.doc.defaultView!.getSelection(), page = this.drawn;
-    if (!this.host.quote || !page || !selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-    // (It must begin or end in the text: "select all" is of the whole window, not of words of the book.)
-    if (!page.contains(selection.anchorNode) && !page.contains(selection.focusNode)) return null;
-    const range = selection.getRangeAt(0).cloneRange();
-    if (dragged && !range.intersectsNode(dragged)) return null;
-    if (!page.contains(range.startContainer)) range.setStart(page, 0);
-    if (!page.contains(range.endContainer)) range.setEnd(page, page.childNodes.length);
-    const around = range.commonAncestorContainer;
-    const inPre = !!(around.nodeType === 1 ? around as Element : around.parentElement)?.closest('pre');
-    const lines = quoteLines(range.cloneContents(), inPre);
-    if (lines.length === 0) return null;
+    const range = this.host.quote && this.drawn ? selectionIn(this.drawn) : null;
+    return range && (!dragged || range.intersectsNode(dragged)) ? this.wordsOf(range) : null;
+  }
+
+  /** The words of [range], on the page, as they go to a note; null when there are none. */
+  private wordsOf(range: Range): string | null {
+    const page = this.drawn, lines = page ? linesOf(range) : [];
+    if (!page || lines.length === 0) return null;
+    if (!this.host.quote) return lines.join('\n');
     return this.host.quote({
       lines, title: this.book.title, name: this.nameOf(this.chapter),
       chapter: this.book.chapters[this.chapter].path, at: shareOf(page, range.startContainer, range.startOffset),
@@ -286,6 +239,7 @@ export class BookReader {
     }
     this.status();
     this.drawBar();
+    void this.marks?.refresh();
     // Opened by a link: its place is shown, and the way back leads to where the book would have opened.
     if (this.asked) {
       const spot = this.asked;
@@ -303,6 +257,7 @@ export class BookReader {
   /** The window or tab came to the front: has another device read on? The book does not move; it is only offered. */
   async check(): Promise<void> {
     if (!this.started) return;
+    void this.marks?.refresh();
     // (What a slow folder has can be the newest: the others count alone only when it does not answer.)
     let some: Progress[] = [];
     const turn = ++this.checks, readings = await this.host.readings((s) => { some = s; }).catch(() => some);
@@ -325,7 +280,11 @@ export class BookReader {
 
   focus(): void { this.el.focus({ preventScroll: true }); }
 
+  /** The tab or the window is left: a note that is being typed is saved. */
+  leaveTab(): void { this.marks?.close(); }
+
   destroy(): void {
+    this.marks?.destroy();
     this.gone = true;
     this.watched?.disconnect();
     if (this.searching !== null) this.doc.defaultView?.clearTimeout(this.searching);
@@ -403,9 +362,10 @@ export class BookReader {
 
   /** Shows a chapter. [ended]: whether that place is the end of the book, as far as is known; without it, what is looked at from the end. */
   private go(chapter: number, target: Target, ended = this.readToEnd && chapter > lastChapter(this.book.chapters)): void {
+    this.marks?.close();
     this.unasked = null;
     if (!('anchor' in target)) this.from = null;
-    this.looked = 'anchor' in target || 'found' in target || 'words' in target;
+    this.looked = 'anchor' in target || 'found' in target || 'words' in target || 'passage' in target;
     this.unmark();
     this.revoke();
     this.chapter = chapter;
@@ -429,6 +389,7 @@ export class BookReader {
       });
     } catch { trouble = 'This part of the book is damaged.'; }
     this.pages.put(this.drawn);
+    this.marks?.draw();
     this.message.textContent = trouble;
     this.message.hidden = trouble === '';
     this.layout();
@@ -450,6 +411,7 @@ export class BookReader {
     else if ('anchor' in target) page = this.anchorPage(target.anchor);
     else if ('found' in target) page = this.foundPage(target.found);
     else if ('words' in target) page = this.wordsPage(target.words);
+    else if ('passage' in target) page = this.passagePage(target.passage);
     pages.show(page ?? Math.floor(this.at * pages.count + 1e-6));
     // A target says where to look; the share is what is kept of it. A share that was asked for stays as it was.
     if (!('at' in target)) this.at = pages.page / pages.count;
@@ -462,6 +424,7 @@ export class BookReader {
     }
     this.answer();
     this.status();
+    this.marks?.move();
   }
 
   private anchorPage(anchor: string): number | null {
@@ -469,11 +432,24 @@ export class BookReader {
     const all = [this.drawn, ...this.drawn.querySelectorAll<HTMLElement>(`[${ANCHOR}]`)];
     const el = all.find((e) => e.getAttribute(ANCHOR) === anchor);
     if (!el) return null;
-    // What the book hides (a note, often) shows once a link points at it.
+    this.unhide(el);
+    return this.pages.pageAt(el.getClientRects()[0] ?? el.getBoundingClientRect());
+  }
+
+  /** What the book hides (a note, often) shows once a link or a highlight points at it. */
+  private unhide(el: HTMLElement): void {
     let shown = false;
     for (let p: HTMLElement | null = el; p && p !== this.flow; p = p.parentElement) if (p.hidden) { p.hidden = false; shown = true; }
     if (shown) this.pages.layout(this.flow.clientWidth, this.flow.clientHeight);
-    return this.pages.pageAt(el.getClientRects()[0] ?? el.getBoundingClientRect());
+  }
+
+  private passagePage(passage: Passage): number | null {
+    const range = this.drawn && rangeBetween(this.drawn, passage.from, passage.to);
+    if (!range) return null;
+    const start = range.startContainer;
+    this.unhide((start.nodeType === 1 ? start : start.parentElement) as HTMLElement);
+    const rect = range.getClientRects()[0];
+    return rect ? this.pages.pageAt(rect) : null;
   }
 
   private foundPage(found: Match): number | null {
@@ -503,6 +479,7 @@ export class BookReader {
   private turn(by: 1 | -1): void {
     if (!this.started) return;
     const to = this.pages.page + by, was = this.readToEnd, last = lastChapter(this.book.chapters);
+    this.marks?.close();
     if (to >= 0 && to < this.pages.count) {
       this.unmark();
       this.pages.show(to);
@@ -645,13 +622,39 @@ export class BookReader {
 
   private show(panel: Panel): void {
     if (!this.started) return;
+    this.marks?.close();
     this.open = panel;
     this.panel.textContent = '';
     this.panel.hidden = false;
     this.panel.dataset.panel = panel;
-    if (panel === 'contents') this.contents();
+    if (panel === 'contents') this.lists();
     else if (panel === 'find') this.finder();
     else this.sizes();
+  }
+
+  /** ☰: the contents, and beside them the highlights. */
+  private lists(): void {
+    if (!this.marks) { this.contents(); return; }
+    this.panel.textContent = '';
+    const tabs = this.doc.createElement('div');
+    tabs.className = 'fn-book-tabs';
+    for (const [id, label] of [['contents', 'Contents'], ['highlights', 'Highlights']] as const) {
+      const b = this.button(`tab-${id}`, label, '', () => { this.tab = id; this.lists(); this.focus(); });
+      b.setAttribute('aria-pressed', String(this.tab === id));
+      tabs.append(b);
+    }
+    this.panel.append(tabs);
+    if (this.tab === 'contents') this.contents();
+    else this.marks.list(this.list(), (passage) => { this.go(passage.chapter, { passage }); this.close(); });
+  }
+
+  /** The highlights are not what they were: the list that shows them is filled again, where it was. */
+  private listChanged(): void {
+    if (this.open !== 'contents' || this.tab !== 'highlights') return;
+    const at = this.panel.querySelector('.fn-book-list')?.scrollTop ?? 0;
+    this.lists();
+    const list = this.panel.querySelector('.fn-book-list');
+    if (list) list.scrollTop = at;
   }
 
   private list(): HTMLElement {
@@ -769,9 +772,15 @@ export class BookReader {
   private key(e: KeyboardEvent): void {
     const on = e.target as HTMLElement;
     const take = (): void => { e.preventDefault(); e.stopPropagation(); };
+    if (e.key === 'Escape' && this.marks?.open) { take(); this.marks.close(); this.focus(); return; }
     if (e.key === 'Escape' && this.open !== null) { take(); this.close(); return; }
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') { take(); this.show('find'); return; }
-    if (e.ctrlKey || e.metaKey || e.altKey || on.tagName === 'INPUT' || this.panel.contains(on)) return;
+    const typed = on.tagName === 'INPUT' || on.tagName === 'TEXTAREA', command = e.ctrlKey || e.metaKey;
+    if (command && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'f') { take(); this.show('find'); return; }
+    if (this.marks && !typed && command && !e.shiftKey) {
+      if (e.altKey && (e.code === 'KeyH' || e.key.toLowerCase() === 'h')) { take(); this.marks.hotkey(); return; }
+      if (!e.altKey && e.key.toLowerCase() === 'z') { take(); this.marks.undo(); return; }
+    }
+    if (command || e.altKey || typed || this.panel.contains(on) || this.marks?.holds(on)) return;
     if (e.key === ' ' && (on.tagName === 'BUTTON' || on.getAttribute('role') === 'link')) return;
     if (e.key === 'ArrowRight' || e.key === 'PageDown' || (e.key === ' ' && !e.shiftKey)) { take(); this.turn(1); }
     else if (e.key === 'ArrowLeft' || e.key === 'PageUp' || (e.key === ' ' && e.shiftKey)) { take(); this.turn(-1); }
@@ -779,7 +788,7 @@ export class BookReader {
 
   /** One roll of the wheel (or swipe of a trackpad) turns one page. */
   private roll(e: WheelEvent): void {
-    if (e.ctrlKey || this.panel.contains(e.target as Node)) return;
+    if (e.ctrlKey || this.panel.contains(e.target as Node) || this.marks?.holds(e.target as Node)) return;
     e.preventDefault();
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
     const way = this.wheel.roll(e.deltaMode === 1 ? d * 33 : d, e.timeStamp, true, true);

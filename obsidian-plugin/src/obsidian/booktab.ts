@@ -13,10 +13,11 @@ import { md5 as md5Of } from '../books/md5';
 import { PLACE_KEY, parseOwn } from '../books/follow';
 import { BookShelf } from '../books/shelf';
 import { type Mark, ownMarksName, readMarks } from '../books/marks';
-import { type MarksRead, Moved, OwnMarks } from '../books/ownmarks';
+import { BookMarks, type MarksRead, Moved, OwnMarks } from '../books/ownmarks';
 import { Away, OwnProgress, computerName, deviceId, fileKey, isOwnFile, readingOf } from '../books/ownprogress';
 import { type Progress, type ReadingFolder, findReading, readProgress } from '../books/progressfile';
 import { BookReader } from '../books/reader';
+import { lastHighlight, rememberHighlight } from '../note/pm/selection-tools';
 import { BookError, bookTooBig, bookTroubleText } from '../books/zip';
 import type { KeyValue } from '../space/viewmemory';
 import { plainDialogs } from '../ui/dialogs';
@@ -336,7 +337,7 @@ export async function showBook(root: HTMLElement, app: App, files: Files, file: 
     if (gone()) return null;
     return say(e instanceof BookError ? e.message : 'Forma: this book could not be opened.');
   }
-  const node = pageNodeSide(), win = (): Window => root.ownerDocument.defaultView!;
+  const node = pageNodeSide(), win = (): Window => root.ownerDocument.defaultView!, device = setup.own.id();
   const reader = new BookReader(root, book, md5, {
     kept: setup.kept,
     readings: (early) => bookReadings(app, node, file.path, setup.folder(), md5, Date.now(), setup.own.id(), early),
@@ -348,6 +349,13 @@ export async function showBook(root: HTMLElement, app: App, files: Files, file: 
     },
     elsewhere: () => { void obsidianFileOut(app, files, false, node).openDefault(file.path).then((ok) => { if (!ok) setup.notice('Forma: could not open the file.'); }); },
     now: () => Date.now(),
+    // (Only where they can be written, for this device and the others: a computer.)
+    marking: device === null ? undefined : (finder) => ({
+      marks: new BookMarks(setup.own.marks, () => file.path, { md5, title: book.title || file.basename, author: book.author }, finder, () => crypto.randomUUID()),
+      device: setup.own.marks.by.device,
+      lastColour: lastHighlight,
+      rememberColour: rememberHighlight,
+    }),
   });
   await reader.start();
   return reader;

@@ -120,6 +120,84 @@ export async function bookChecks({ part, browser, same, ok, phoneOptions, out })
     await page.close();
   });
 
+  /** Where the words [words] of the page are, to drag the mouse over. */
+  const ends = (page, words) => page.evaluate((w) => {
+    for (const p of document.querySelectorAll('.fn-book-flow p')) {
+      const i = p.firstChild.textContent.indexOf(w);
+      const r = document.createRange();
+      if (i < 0) continue;
+      r.setStart(p.firstChild, i);
+      r.setEnd(p.firstChild, i + w.length);
+      const rects = [...r.getClientRects()], a = rects[0], b = rects.at(-1);
+      return { from: [a.left + 1, a.top + a.height / 2], to: [b.right - 1, b.top + b.height / 2] };
+    }
+    return null;
+  }, words);
+  const select = async (page, words) => {
+    const { from, to } = await ends(page, words);
+    await page.mouse.move(...from);
+    await page.mouse.down();
+    await page.mouse.move(...to, { steps: 3 });
+    await page.mouse.up();
+    await page.locator('.fn-book-mark').waitFor();
+    return from;
+  };
+
+  await part('highlights: marked, changed, deleted and taken back with the mouse and keys (desktop)', async () => {
+    const { page, trouble } = await open(false);
+    const painted = () => page.evaluate(() => window.reading.painted());
+    const bar = page.locator('.fn-book-mark'), press = (id) => page.locator(`.fn-book-mark [data-book="${id}"]`).click();
+    await page.evaluate(() => window.reading.read(true));
+    const at = await select(page, 'counted the waves');
+    await press('mark-green');
+    same([await painted(), await bar.count()], [['green: counted the waves'], 0], 'a colour marks the words, and the bar goes');
+    await page.waitForFunction(() => window.reading.marked().length === 1);
+    same(await page.evaluate(() => window.reading.marked()), ['counted the waves green'], 'and it is in the file');
+
+    await page.mouse.click(at[0] + 3, at[1]);
+    await bar.locator('[data-book="mark-delete"]').waitFor();
+    await press('mark-note');
+    await page.keyboard.type('the sea');
+    await page.keyboard.press('ArrowLeft');
+    await page.keyboard.press('Enter');
+    same([await painted(), await bar.count()], [['green: counted the waves', 'note: counted the waves'], 0], 'a note underlines it (the arrow key turned no page)');
+    await page.mouse.click(at[0] + 3, at[1]);
+    same(await bar.locator('textarea').inputValue(), 'the sea', 'and shows with it');
+    await press('mark-blue');
+    await page.mouse.click(at[0] + 3, at[1]);
+    await press('mark-delete');
+    same(await painted(), [], 'deleted');
+    await page.keyboard.press('Control+z');
+    same(await painted(), ['blue: counted the waves', 'note: counted the waves'], 'Ctrl+Z puts it back');
+
+    await select(page, 'before the tide');
+    await page.keyboard.press('Control+Alt+h');
+    ok((await painted()).includes('blue: counted the waves | before the tide'), 'Ctrl+Alt+H marks in the colour used last');
+    await select(page, 'before the tide');
+    await page.keyboard.press('Control+Alt+h');
+    ok((await painted()).includes('blue: counted the waves'), 'and takes it off again');
+    await page.keyboard.press('Control+z');
+    await select(page, 'walked by the sea');
+    await press('mark-pink');
+
+    await page.locator('[data-book="contents"]').click();
+    await page.locator('[data-book="tab-highlights"]').click();
+    same(await page.locator('.fn-book-card > span').allTextContents(), ['walked by the sea', 'counted the waves', 'before the tide'], 'the list, in the order of the book');
+    same(await page.locator('.fn-book-card > small').first().textContent(), 'today');
+    for (let i = 0; i < 3; i++) await page.locator('[data-book="next"]').click();
+    ok((await page.locator('.fn-book-where').textContent()).startsWith('4 / '), '(another page)');
+    await page.locator('[data-book="contents"]').click();
+    await page.locator('.fn-book-card').nth(1).click();
+    ok((await page.locator('.fn-book-where').textContent()).startsWith('1 / '), 'a line of the list shows its page');
+
+    await page.waitForFunction(() => window.reading.marked().some((m) => m.startsWith('walked')));
+    await page.evaluate(() => window.reading.read());
+    await page.waitForFunction(() => window.reading.painted().length > 0);
+    same(await painted(), ['blue: counted the waves | before the tide', 'note: counted the waves', 'pink: walked by the sea'], 'opened again, they are there');
+    same(trouble, [], 'no errors on the page');
+    await page.close();
+  });
+
   await part('the book reader: pages, contents, find, text size (desktop)', async () => {
     const { page, trouble, beyond } = await open(false);
     const where = () => page.locator('.fn-book-where').textContent();

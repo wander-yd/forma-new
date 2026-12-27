@@ -466,11 +466,18 @@ export class BookView extends FileView {
   async onOpen(): Promise<void> {
     // Back to the tab, or to the window: has the phone read on?
     this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => {
-      if (leaf !== this.leaf) { this.setup.own.progress.flush(); return; }
+      if (leaf !== this.leaf) {
+        this.reader?.leaveTab();
+        this.setup.own.progress.flush();
+        this.setup.own.marks.flush();
+        return;
+      }
       this.reader?.focus();
       void this.reader?.check();
     }));
     this.registerDomEvent(this.contentEl.ownerDocument.defaultView!, 'focus', () => { void this.reader?.check(); });
+    // (A note that is being typed when the window closes is kept on the device.)
+    this.registerDomEvent(this.contentEl.ownerDocument.defaultView!, 'beforeunload', () => { this.reader?.leaveTab(); });
   }
 
   async onLoadFile(file: TFile): Promise<void> {
@@ -502,8 +509,11 @@ export class BookView extends FileView {
   }
 
   private drop(): void {
-    if (this.reader) this.setup.own.progress.flush();
+    const read = this.reader !== null;
+    if (read) this.setup.own.progress.flush();
     this.reader?.destroy();
+    // (After: a note that was being typed is saved as the reader goes.)
+    if (read) this.setup.own.marks.flush();
     this.reader = null;
     this.contentEl.empty();
   }

@@ -103,7 +103,7 @@ const rules: Rule[] = [
   // Books (docs/design/read-books.md): taken apart and cleaned from their bytes alone, for the plugin, the web version and an app of
   // our own alike.
   // (The reader also takes the wheel rule of the PDF reader, which only calculates; days are counted in core/ only.)
-  { dir: 'books', noObsidian: true, forbid: [], only: ['books', 'attach/imagesize', 'ui/readlayout', 'core/days'] },
+  { dir: 'books', noObsidian: true, forbid: [], only: ['books', 'attach/imagesize', 'ui/readlayout', 'core/days', 'note/fill'] },
   // Word files (docs/design/read-books.md §4): drawn from their bytes alone, unzipped and picture-checked as books are.
   { dir: 'word', noObsidian: true, forbid: [], only: ['word', 'books/zip', 'books/markup', 'books/picture', 'books/find', 'books/book.samples', 'core/platform'] },
   // Events of Google Calendar (docs/design/google-calendar.md): never in a map, a day file or a shared copy, so it knows none

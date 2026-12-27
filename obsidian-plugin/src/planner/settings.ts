@@ -180,7 +180,7 @@ export class PlannerSettings extends PluginSettingTab {
     if (!Platform.isMobile) {
       new Setting(el).setName('Books').setHeading();
       new Setting(el).setName('Books folder')
-        .setDesc('The folder your phone syncs your books with (it has the hidden folder .reading in it), for going on where the phone stopped. Forma writes how far you read here into .reading too, in a file of its own. Needed only when a book you open is not in or under that folder. A full path on this computer, or a folder of the vault. Kept on this device.')
+        .setDesc('The folder your phone syncs your books with (it has the hidden folder .reading in it), for going on where the phone stopped. Forma writes how far you read here and your highlights into .reading too, in files of its own. Set it to that very folder, or highlights made here do not reach the phone; else it is needed only when a book you open is not in or under that folder. A full path on this computer, or a folder of the vault. Kept on this device.')
         .addText((t) => t.setValue(p.booksFolder).onChange((v) => { p.saveBooksFolder(v); }));
     }
     this.keyRows?.stop();
