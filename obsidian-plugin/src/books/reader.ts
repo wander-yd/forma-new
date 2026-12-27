@@ -9,6 +9,7 @@ import { ANCHOR, drawChapter } from './draw';
 import type { Book } from './epub';
 import { type ChapterText, type Match, chapterText, findIn, foldQuery } from './find';
 import { MarkFinder, type Passage } from './markplace';
+import { marksOut } from './marksout';
 import { MarkTools } from './marktools';
 import { ensureStyles } from './readercss';
 import type { ReaderHost } from './readerhost';
@@ -151,6 +152,7 @@ export class BookReader {
         focus: () => this.focus(),
         changed: () => this.listChanged(),
         now: () => this.host.now(),
+        out: host.space && marksOut(book, () => this.doc, (c) => this.nameOf(c), host.space),
       }, host.marking(finder), finder);
     }
 

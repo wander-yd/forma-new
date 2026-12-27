@@ -3,7 +3,7 @@
 // events) and passes its life on (open, load a file, unload it, close). Everything else is the screen's.
 
 import type { Priority } from './board/priority';
-import { EventRef, FileView, ItemView, Menu, Modal, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, apiVersion, loadMermaid, requestUrl, requireApiVersion, setIcon } from 'obsidian';
+import { App, EventRef, FileView, ItemView, Menu, Modal, Notice, Platform, Scope, TFile, ViewStateResult, WorkspaceLeaf, apiVersion, loadMermaid, requestUrl, requireApiVersion, setIcon } from 'obsidian';
 import { MAP_EXTENSIONS } from './forma';
 import type { MapStores } from './store/registry';
 import type { DeviceSizes } from './store/devicesizes';
@@ -62,6 +62,22 @@ const obsidianDiagrams: DiagramLoader = async () => {
   if (!pele?.render) return 'old';
   return { render: (code, options) => pele.render(code, options), parse: pele.parse && ((code) => pele.parse!(code)), stamp: apiVersion };
 };
+
+/** The Forma tab that was used last: where words from a book go. */
+let lastSpace: XmindView | null = null;
+
+/** A note box of [words] on a Forma space: the one used last, else one in sight, which is brought to the front. */
+async function toSpace(app: App, words: string): Promise<void> {
+  const open = viewsOf(app.workspace.getLeavesOfType(VIEW_TYPE), XmindView).filter((v) => v.hasFile);
+  const view = open.find((v) => v === lastSpace) ?? open.find((v) => v.contentEl.clientWidth > 0) ?? open[0];
+  if (view && view.contentEl.clientWidth === 0) {
+    // (Behind another tab: it has no size to place a note box in until it shows.)
+    await app.workspace.revealLeaf(view.leaf);
+    await new Promise((r) => window.setTimeout(r, 100));
+  }
+  if (view?.dropWords(words)) new Notice(`Forma: your highlights are on ${view.file!.basename}.`);
+  else new Notice('Forma: open a Forma space, then press "Put all on the space" again.');
+}
 
 export class XmindView extends FileView {
   /** The map itself, with no Obsidian in it. */
@@ -275,6 +291,8 @@ export class XmindView extends FileView {
   async onOpen(): Promise<void> {
     this.screen.open();
     this.register(() => this.screen.close());
+    this.registerEvent(this.app.workspace.on('active-leaf-change', (leaf) => { if (leaf === this.leaf) lastSpace = this; }));
+    if (this.app.workspace.getActiveViewOfType(XmindView) === this) lastSpace = this;
     // Obsidian's keymap takes some keys (Ctrl/Cmd+Enter, Tab, the editor's) before any page listener: a view Scope is
     // offered them first.
     this.scope = new Scope(this.app.scope);
@@ -342,6 +360,7 @@ export class XmindView extends FileView {
   moveTo(): void { this.screen.filing.moveTo(); }
   openTags(): void { this.screen.filing.openTags(); }
   addNote(): void { this.screen.send({ do: 'add-note' }); }
+  dropWords(words: string): boolean { return this.screen.bars.putWords(words); }
   addBoundary(): void { this.screen.boundaries.make(); }
   addSummary(): void { this.screen.boundaries.makeSummary(); }
   connectTo(): void { this.screen.connectors.start(); }
@@ -483,7 +502,7 @@ export class BookView extends FileView {
   async onLoadFile(file: TFile): Promise<void> {
     const load = ++this.loads, gone = (): boolean => load !== this.loads;
     this.drop();
-    const reader = await showBook(this.contentEl, this.app, new ObsidianFiles(this.app.vault), file, this.setup, setIcon, gone);
+    const reader = await showBook(this.contentEl, this.app, new ObsidianFiles(this.app.vault), file, { ...this.setup, toSpace: (words) => void toSpace(this.app, words) }, setIcon, gone);
     if (gone()) { reader?.destroy(); return; }
     this.reader = reader;
     if (this.app.workspace.getActiveViewOfType(BookView) === this) reader?.focus();

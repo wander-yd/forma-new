@@ -164,6 +164,12 @@ export class PasteTool {
     this.pasteFloating(textToNoteClip(words), at, true);
   }
 
+  /** All of a book's highlights (books/marksout.ts): a note box where a paste would go, brought into view. */
+  putNote(words: string): void {
+    this.dropNote(words, pastePoint(this.host));
+    this.host.showSelected?.();
+  }
+
   /** Pastes [clip] as floating topics at [at], one undo step, several stacked; returns the first one's id. */
   private pasteFloating(clip: Clip, at: Point, corner = false): string {
     const h = this.host;

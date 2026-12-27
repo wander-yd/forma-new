@@ -2,6 +2,8 @@
 // [at] is how far in the chapter's words the quoted words begin (quote.ts), so it means the same at every window size.
 // Only calculates.
 
+import type { MarkColour } from './marks';
+
 export interface BookSpot {
   /** The chapter's path in the zip. */
   chapter: string;
@@ -16,6 +18,25 @@ export interface BookQuote extends BookSpot {
   /** The book's title and the chapter's name; either can be ''. */
   title: string;
   name: string;
+}
+
+/** A highlight as it goes to a space (marksout.ts). */
+export interface MarkQuote {
+  /** A line a paragraph. */
+  lines: string[];
+  colour: MarkColour;
+  /** What the person wrote about it; '' when nothing. */
+  note: string;
+  title: string;
+  name: string;
+  /** Where a link leads; null when the words are not found in this copy of the book. */
+  spot: BookSpot | null;
+}
+
+/** The highlights of a book, under the names of their chapters ('' when a chapter has none). */
+export interface MarkedQuotes {
+  title: string;
+  groups: { name: string; marks: MarkQuote[] }[];
 }
 
 /** What a drag of words out of a book carries besides its plain text: the same text (mapview/quotedrop.ts). */

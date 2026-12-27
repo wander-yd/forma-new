@@ -325,6 +325,14 @@ export class ScreenBars {
     await this.pasteTool?.pasteSeparateNotes();
   }
 
+  /** A book's highlights, put on the space from its reader (view.ts). False: this space takes nothing now. */
+  putWords(words: string): boolean {
+    if (!this.pasteTool || !this.s.host.doc) return false;
+    if (this.s.host.typing) this.s.host.send({ do: 'done-editing' });
+    this.pasteTool.putNote(words);
+    return true;
+  }
+
   /** The command "Show / hide format toolbar". */
   toggleTopBar(): void { this.topBar?.toggle(); }
 

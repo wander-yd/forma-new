@@ -102,6 +102,67 @@ export async function bookQuoteChecks({ part, open, same, ok }) {
     await page.close();
   });
 
+  await part('book highlights: dragged and put all on the space (desktop)', async () => {
+    const { page, m } = await open(false);
+    await m(() => map.bookBeside('Sea.epub', true));
+    await m(() => map.bookOpenAt('#chapter=OPS/c2.xhtml&at=0'));
+    const settle = () => page.waitForTimeout(450);
+    const mark = async (id, colour) => {
+      const at = await page.evaluate((i) => {
+        const r = document.createRange();
+        r.selectNodeContents(document.querySelector(`[data-place="${i}"]`).firstChild);
+        const a = r.getClientRects()[0];
+        return { left: a.left + 1, right: a.right - 1, y: a.top + a.height / 2 };
+      }, id);
+      await page.mouse.move(at.left, at.y);
+      await page.mouse.down();
+      await page.mouse.move(at.right, at.y, { steps: 5 });
+      await page.mouse.up();
+      await page.locator(`.fn-book-mark [data-book="${colour}"]`).click();
+    };
+    await mark('p2-2', 'mark-green');
+    await mark('p2-4', 'mark-yellow');
+    await page.locator('[data-book="contents"]').click();
+    await page.locator('[data-book="tab-highlights"]').click();
+
+    const was = await m(() => map.noteIds());
+    const notes = async () => (await m(() => map.noteIds())).filter((i) => !was.includes(i));
+    const textOf = (id) => m((i) => map.noteTextOf(i), id);
+    // One card of the list, dragged to the space.
+    const card = await page.locator('.fn-book-card').first().boundingBox();
+    const spot = { x: 60, y: 320 };
+    await page.mouse.move(card.x + 30, card.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(card.x - 30, card.y + 10, { steps: 4 });
+    await page.mouse.move(spot.x, spot.y, { steps: 8 });
+    await page.mouse.up();
+    await settle();
+    same((await notes()).length, 1, 'the card dragged out is a note box');
+    const [one] = await notes();
+    const lines = (await textOf(one)).split('\n');
+    same(lines[0], '<mark class="hl-green">2-2 The keeper counted the waves.</mark>', 'the words in their colour');
+    ok(LINK.test(lines.at(-1)), `and under them the link to their chapter (${lines.at(-1)})`);
+    const box = await m((i) => map.noteBox(i), one);
+    ok(Math.abs(box.left - spot.x) < 30 && Math.abs(box.top - spot.y) < 30, `where it was let go (${JSON.stringify(box)})`);
+
+    await page.locator('[data-book="mark-put"]').click();
+    await settle();
+    const made = await notes();
+    same(made.length, 2, 'Put all on the space makes one note box');
+    const all = await textOf(made.find((i) => i !== one));
+    ok(/^Sea\n\n#### Chapter 2\n<mark class="hl-green">2-2 [^\n]*<\/mark> \[\[Sea\.epub#chapter=OPS\/c2\.xhtml&at=0\.\d+\|↗\]\]\n==2-4 [^\n]*== \[\[Sea\.epub#[^\]]*\|↗\]\]$/.test(all), `the title, the chapter, both with their colour and a link back (${JSON.stringify(all)})`);
+    // (The reader lies over the space here, not beside it: it is put away for the click.)
+    await page.evaluate(() => { document.querySelector('.fn-book').parentElement.style.display = 'none'; });
+    const link = await page.locator(`g[data-id="${made.find((i) => i !== one)}"] a.fn-wiki`).nth(1).boundingBox(), view = page.viewportSize();
+    ok(link.x > 0 && link.x < view.width && link.y > 0 && link.y < view.height, `brought into view (${JSON.stringify(link)})`);
+    await page.mouse.click(link.x + link.width / 2, link.y + link.height / 2);
+    await settle();
+    ok(/^#chapter=OPS\/c2\.xhtml&at=0\.\d+$/.test((await m(() => map.bookAsked())).at(-1)), 'a ↗ leads back to the words');
+    await m(() => map.undo()); await settle();
+    same((await notes()).length, 1, 'one undo step');
+    await page.close();
+  });
+
   await part('a book quote: its link on a phone', async () => {
     const { page, m } = await open(true);
     await m(() => { map.vaultBook('Sea.epub', 45); map.addNotes([{ text: 'words\n[[Sea.epub#chapter=OPS/c2.xhtml&at=0.5|Sea, Chapter 2]]', x: 200, y: 260 }]); });

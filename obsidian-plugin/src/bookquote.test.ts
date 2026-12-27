@@ -1,8 +1,8 @@
 // Words from a book as a note's text (bookquote.ts): read back as the same words, with one link to their place, whatever
 // the book's words and the file's name hold. Run with `npm test`.
 import assert from 'node:assert/strict';
-import { quoteNote } from './bookquote';
-import { type BookQuote, bookLink } from './books/spot';
+import { highlightNote, highlightsNote, quoteNote } from './bookquote';
+import { type BookQuote, type MarkQuote, bookLink } from './books/spot';
 import { inlineText, readMarkdown } from './note/markdown';
 import { parseWiki, wikiOf } from './note/wikilink';
 
@@ -45,4 +45,28 @@ for (const file of ['Books/The Clocks.epub', 'Clocks [Ann Lee] (z-lib).epub', 'C
   if (target !== null) assert.equal(parseWiki(target).id, null);
   const found = bookLink(link, (name) => (name === file ? file : null));
   assert.deepEqual(found, { path: file, spot: { chapter: 'OPS/c2.xhtml', at: 0.25 } }, `${file}: ${href}`);
+}
+
+// Highlights (read-highlights.md §2): in their colour, with what was written, and a link back.
+{
+  const mark = (lines: string[], colour: MarkQuote['colour'], note = '', at: number | null = 0.5): MarkQuote =>
+    ({ lines, colour, note, title: 'The Clocks', name: 'Two', spot: at === null ? null : { chapter: 'OPS/c2.xhtml', at } });
+  assert.equal(highlightNote(mark(['He counted the waves.'], 'yellow'), 'C.epub'),
+    '==He counted the waves.==\n[[C.epub#chapter=OPS/c2.xhtml&at=0.5|The Clocks, Two]]');
+  assert.equal(highlightNote(mark(['one', 'two'], 'green', 'why?\n\n- not a list'), 'C.epub').split('\n').slice(0, 3).join('\n'),
+    '<mark class="hl-green">one</mark>\n<mark class="hl-green">two</mark>\nwhy?');
+
+  const all = highlightsNote({ title: 'The Clocks', groups: [
+    { name: 'Two', marks: [mark(['He counted the waves.'], 'yellow', 'who?'), mark(['Then the tide', 'came in.'], 'pink', '', 0.75)] },
+    { name: '', marks: [mark(['a == b <u>x</u> [[c]]'], 'blue')] },
+    { name: 'Not found in this book', marks: [mark(['lost words'], 'orange', '![[not.png]]', null)] },
+  ] }, 'C.epub');
+  const blocks = readMarkdown(all).blocks;
+  const words = blocks.map((b) => (b.type === 'paragraph' || b.type === 'heading' ? inlineText(b.content) : b.type));
+  assert.deepEqual(words, ['The Clocks', 'blank', 'Two', 'He counted the waves. ↗', 'who?', 'Then the tide', 'came in. ↗', 'blank', 'a == b <u>x</u> [[c]] ↗', 'blank', 'Not found in this book', 'lost words', '![[not.png]]'], all);
+  assert.equal(blocks[2].type === 'heading' && blocks[2].level, 4);
+  assert.ok(blocks.every((b) => b.type !== 'embed'), 'what was written stays words');
+  const runs = blocks.flatMap((b) => (b.type === 'paragraph' ? b.content : []));
+  assert.deepEqual(runs.filter((r) => r.marks?.includes('highlight')).map((r) => r.hl), [undefined, 'pink', 'pink', 'blue', 'orange'], 'each in its colour');
+  assert.equal(runs.filter((r) => r.text === '↗' && r.href !== undefined && !r.marks).length, 3, 'a link back for each that was found, outside the colour');
 }
