@@ -18,6 +18,14 @@ const setup = (files: string[], moves: Move[], format: LinkFormat = 'shortest'):
   ] as const) assert.equal(p.find(name, from), to, `${name} from ${from}`);
 }
 
+// ---- a property in '...' with a name that has an apostrophe: the file is one whose links follow
+{
+  const r = setup(["It's.md", 'n.md'], [move("It's.md", 'Its.md')]), text = "---\nup: '[[It''s]]'\n---\nx";
+  assert.deepEqual([...linkWords(text)], ["It's"]);
+  assert.equal(concerned({ words: [...linkWords(text)], docs: [] }, 'n.md', r), 'links');
+  assert.equal(relinkText(text, 'n.md', 'n.md', r), "---\nup: '[[Its]]'\n---\nx");
+}
+
 // ---- only what would lead elsewhere is changed
 {
   const files = ['a/Plan.md', 'b/Other.md', 'Home.md'];

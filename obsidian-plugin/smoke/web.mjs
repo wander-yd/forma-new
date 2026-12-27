@@ -504,6 +504,15 @@ await part('web app window: folders, and a move cut off', async () => {
   await page.evaluate(async () => { const b = await web.get('b/One.forma'); await web.remove('b/One.forma'); await web.put('Moved.forma', b); window.dispatchEvent(new Event("focus")); });
   await until(page, () => document.querySelector('.fw-tab.is-front').title === 'Moved.forma' && web.drawn().includes('O1'), null, 'app: a file moved by another program is followed');
   same(await text('b/One.forma'), null, 'app: nothing is written where it was');
+
+  // It deletes the file to .trash, with the list showing system files: that is no move.
+  await page.click('.fw-display-btn');
+  await page.locator('.fw-display label', { hasText: /system/i }).click();
+  await page.keyboard.press('Escape');
+  await until(page, () => [...document.querySelectorAll('.fw-row')].some((r) => r.dataset.path === '.obsidian'), null, 'app: system files are listed');
+  await page.evaluate(async () => { const b = await web.get('Moved.forma'); await web.remove('Moved.forma'); await web.put('.trash/Moved.forma', b); window.dispatchEvent(new Event('focus')); });
+  await until(page, () => [...document.querySelectorAll('.fw-screen:not([hidden])')].some((e) => /no longer in the folder/.test(e.textContent)), null, 'app: a file deleted to .trash is gone, not moved');
+  same(await page.evaluate(() => document.querySelector('.fw-tab.is-front').title), 'Moved.forma', 'app: its tab does not follow it there');
   await page.close();
 });
 

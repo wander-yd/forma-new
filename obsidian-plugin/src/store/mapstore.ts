@@ -93,6 +93,9 @@ export class MapStore {
   /** The views showing the file now. */
   get viewCount(): number { return this.views.size; }
 
+  /** Can something be taken back, or done again? */
+  get undoable(): boolean { return this.history.canUndo || this.history.canRedo; }
+
   /** Is text being typed in a view of the file? */
   get typing(): boolean { return [...this.views].some((v) => v.typing); }
 
@@ -154,8 +157,8 @@ export class MapStore {
    */
   follow(change: (sheets: XmindDoc['sheets']) => boolean): boolean {
     this.settle(null);
+    if (this.history.canUndo || this.history.canRedo) this.follows.push(change); // (also what is only in a step: a Node that was deleted)
     if (!change(this.doc.sheets)) return false;
-    if (this.history.canUndo || this.history.canRedo) this.follows.push(change);
     this.derived();
     this.changed(null);
     return true;

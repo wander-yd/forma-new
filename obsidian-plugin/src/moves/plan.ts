@@ -75,13 +75,21 @@ class Names {
   has(path: string): boolean { return this.taken.has(path.toLowerCase()); }
 }
 
+/** The folder [dir], typed in any case, as the folders that are there are called. */
+export function spelled(dir: string, items: readonly Found[]): string {
+  return dir.split('/').reduce((at, name) => {
+    const path = joined(at, name);
+    return items.find((i) => i.dir && i.path.toLowerCase() === path.toLowerCase())?.path ?? path;
+  }, '');
+}
+
 /** The conflict copies of the file that [m] moves: each keeps belonging to it, under its new name too. */
 function copiesOf(m: Move, items: readonly Found[], names: Names): Move[] {
   if (m.dir) return [];
   return items.filter((i) => !i.dir && dirOf(i.path) === dirOf(m.from) && conflictOriginal(i.path) === m.from).flatMap((i) => {
     const stem = stemOf(nameOf(m.from)), name = nameOf(i.path);
     const to = joined(dirOf(m.to), stemOf(nameOf(m.to)) + name.slice(stem.length));
-    if (!name.startsWith(stem) || names.has(to)) return []; // (it stays, a file of its own)
+    if (!name.startsWith(stem) || (names.has(to) && to.toLowerCase() !== i.path.toLowerCase())) return []; // (it stays, a file of its own)
     names.take(dirOf(to), nameOf(to));
     return [{ from: i.path, to, dir: false }];
   });

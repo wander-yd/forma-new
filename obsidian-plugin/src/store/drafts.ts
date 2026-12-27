@@ -15,6 +15,8 @@ export interface Drafts {
   get(path: string): Promise<Draft | null>;
   /** Forgets what is kept for [path]. */
   clear(path: string): Promise<void>;
+  /** The file or folder [from] is at [to] now: what is kept for it is found there. */
+  moved?(from: string, to: string): void;
 }
 
 /** Kept in memory only (tests, and where no IndexedDB is). */

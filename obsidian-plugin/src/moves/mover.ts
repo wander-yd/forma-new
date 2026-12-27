@@ -11,7 +11,7 @@ import { readMap } from '../forma';
 import { isConflictCopy } from '../store/saves';
 import { COPY_FOLDER, inFolder } from '../search/folder';
 import type { RawSheet } from '../xmind';
-import { type Changed, type LinkFormat, Paths, type Relink, type Said, concerned, linkWords, relinkSheets, relinkText, sheetWords } from './links';
+import { type Changed, type LinkFormat, Paths, type Relink, type Said, concerned, linkWords, misread, relinkSheets, relinkText, sheetWords } from './links';
 import { type Found, type Group, type Move, type Refused, dirOf, movedBy, nameOf, reversed } from './plan';
 
 export interface FoundFile extends Found { mtime: number; size: number }
@@ -42,6 +42,8 @@ export interface MoverHost {
   settled(): Promise<void>;
   /** [m] is done: whoever knows files by their path is told. */
   moved(m: Move): void;
+  /** The open maps in which something can be taken back, or done again. */
+  undoable(): string[];
   followMap(path: string, moves: readonly Move[], change: (sheets: RawSheet[]) => boolean): Promise<boolean>;
   followNote(path: string, change: (text: string) => string): Promise<boolean>;
   /** Obsidian's settings for this folder; [updates] null: it has none (no vault). */
@@ -86,8 +88,14 @@ interface Go {
   back?: [string, Changed][];
 }
 
-/** What is written down on the device. [names]: files that Forma itself gives another name, whose links are still to follow. */
-interface Journal { v: 1; go?: Go; names: Move[] }
+/** What the links of a file were before they followed, all their words, and the words that were written. */
+interface Written { was: string[]; now: string[] }
+
+/**
+ * What is written down on the device. [names]: files that Forma itself gives another name, whose links are still to follow.
+ * [written]: files whose links were just being changed, by their path before the go, where that could not be seen in them.
+ */
+interface Journal { v: 1; go?: Go; names: Move[]; written?: [string, Written][] }
 
 /** More files than this are told before their links are changed. */
 export const MANY = 20;
@@ -135,6 +143,8 @@ export class Mover {
   /** Renames made by Forma itself, whose links are still to follow; and those that are just being made. */
   private waiting: Move[] = [];
   private coming: Move[] = [];
+  /** Files of the go that is written down, whose changed links would be taken for ones that are still to change (links.ts, misread). */
+  private written = new Map<string, Written>();
 
   constructor(private readonly host: MoverHost) {}
 
@@ -163,7 +173,7 @@ export class Mover {
   /** Writes down what is under way. Throws when the device has no room. */
   private note(): void {
     const names = [...this.waiting, ...this.coming];
-    this.host.journal.set(this.going || names.length > 0 ? JSON.stringify({ v: 1, ...(this.going ? { go: this.going } : {}), names } satisfies Journal) : null);
+    this.host.journal.set(this.going || names.length > 0 ? JSON.stringify({ v: 1, ...(this.going ? { go: this.going } : {}), names, ...(this.written.size > 0 ? { written: [...this.written] } : {}) } satisfies Journal) : null);
   }
 
   /** The same for a page's new name, which is not kept back when there is no room. */
@@ -255,12 +265,13 @@ export class Mover {
       let j: Journal;
       try {
         const v = JSON.parse(this.host.journal.get() ?? 'null') as Journal | null;
-        if (v?.v !== 1 || !Array.isArray(v.names) || (v.go && !Array.isArray(v.go.groups))) return null;
+        if (v?.v !== 1 || !Array.isArray(v.names) || (v.go && !Array.isArray(v.go.groups)) || (v.written && !Array.isArray(v.written))) return null;
         j = v;
       } catch {
         return null;
       }
       this.waiting = j.names;
+      this.written = new Map(j.written);
       let done: Done | null;
       if (j.go) { done = await this.go(j.go, true); if (done.later === undefined) await this.laggards(); }
       else {
@@ -368,19 +379,39 @@ export class Mover {
         failed.push(...still.map((i) => at(i.path)));
       }
       if (!go.links) unchanged = touched.filter((t) => t.what === 'links').length;
-      await this.each(touched.filter((t) => go.links || t.what === 'docs' || isMap(t.path)), async ({ path: old, what }) => {
-        const path = at(old), mine: Changed = [];
-        const rules = go.links ? r : { ...r, before: new Paths([]) }; // (without the links: only where the shown notes are)
+      const rules = go.links ? r : { ...r, before: new Paths([]) }; // (without the links: only where the shown notes are)
+      // The links of one file. (Of a map that is only in a step that can be taken back: nothing is changed now.)
+      const one = async (old: string, what: 'links' | 'docs' | null): Promise<void> => {
+        const path = at(old), mine: Changed = [], back = was.get(path);
+        /** The rules for a text that has these links now: those that were written for this go are left. */
+        const left = (w: Written | undefined, words: string[]): Relink => (w && w.was.join('\n') !== words.join('\n') ? { ...rules, written: new Set(w.now) } : rules);
+        let first = true;
+        const change = <T>(words: () => Iterable<string>, relink: (by: Relink) => T): T => {
+          if (!first) return relink(rules); // (a step of a map from before, taken back later)
+          first = false;
+          const had = [...words()], out = relink(left(this.written.get(old), had));
+          if (!this.written.has(old) && misread(mine, old, path, rules, back)) {
+            this.written.set(old, { was: had, now: mine.map(([, now]) => now) });
+            this.noteNames(); // (before the file has them)
+          }
+          return out;
+        };
         const ok = await (isMap(path)
-          ? host.followMap(path, moves, (sheets) => relinkSheets(sheets, old, path, rules, mine, was.get(path)))
-          : host.followNote(path, (text) => relinkText(text, old, path, rules, mine, was.get(path)))).catch(() => false);
+          ? host.followMap(path, moves, (sheets) => change(() => sheetWords(sheets, new Set()), (by) => relinkSheets(sheets, old, path, by, mine, back)))
+          : host.followNote(path, (text) => change(() => linkWords(text), (by) => relinkText(text, old, path, by, mine, back)))).catch(() => false);
         if (!ok) { failed.push(path); return; }
         if (what === 'links' && go.links) links++;
         if (mine.length > 0) changed.set(path, mine);
-        if (!isMap(path)) notes.push({ path, change: (text) => relinkText(text, old, path, rules, [], was.get(path)) });
-      });
+        const w = this.written.get(old);
+        if (!isMap(path)) notes.push({ path, change: (text) => relinkText(text, old, path, left(w, [...linkWords(text)]), [], back) });
+      };
+      const todo = touched.filter((t) => go.links || t.what === 'docs' || isMap(t.path));
+      await this.each(todo, ({ path, what }) => one(path, what));
+      const open = new Set(host.undoable());
+      await this.each(items.filter((i) => isMap(i.path) && open.has(at(i.path)) && !todo.some((t) => t.path === i.path)), (i) => one(i.path, null));
     }
     this.going = this.unfinished = null;
+    this.written.clear();
     // (The links of a go were left because the person said so: a page's new name is another matter, and has its own turn.)
     if (go.links || moved.length === 0) this.waiting = this.waiting.filter((m) => !names.includes(m));
     this.last = moved.length > 0 && names.length === 0 && mark === this.log.length ? { moves: [...moved], changed } : null;

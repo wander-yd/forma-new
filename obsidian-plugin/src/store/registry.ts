@@ -221,6 +221,7 @@ export class MapStores {
    */
   rename(from: string, to: string): void {
     this.md.renamed(from, to);
+    this.options.drafts?.moved?.(from, to); // (before a map is opened at its new place)
     const byHand = !this.own.has(`${from}\u0000${to}`);
     let open = false;
     for (const [path, entry] of [...this.entries]) {
@@ -315,6 +316,9 @@ export class MapStores {
 
   /** The maps open here, and the .md files they show, that are at [path] or in the folder [path]. */
   openAt(path: string): string[] { return [...this.entries.keys()].filter((p) => movedPath(p, path, path) !== null).concat(this.md.at(path)); }
+
+  /** The maps open here in which something can be taken back, or done again. */
+  undoable(): string[] { return [...this.entries].filter(([, e]) => e.store?.undoable).map(([path]) => path); }
 
   /**
    * The map at [path] follows files that moved ([moves], done already): the .md files it shows are found where they are

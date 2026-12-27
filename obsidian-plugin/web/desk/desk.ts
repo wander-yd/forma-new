@@ -329,7 +329,7 @@ export class DeskApp extends WebApp {
         this.fileList.setItems(items, more);
         if (before.size > 0 && !more) {
           for (const i of before.values()) if (!i.dir && !this.byPath.has(i.path) && !isSystem(i.path)) vault.dropped(i.path);
-          for (const i of items) if (!i.dir && !before.has(i.path)) this.outsideMoves?.created(i.path);
+          for (const i of items) if (!i.dir && !before.has(i.path) && !isSystem(i.path)) this.outsideMoves?.created(i.path); // (one deleted to .trash did not move)
           await this.outsideMoves?.idle(); // (one that another program only moved: its tab goes on at once)
         }
         await this.checkTabs();

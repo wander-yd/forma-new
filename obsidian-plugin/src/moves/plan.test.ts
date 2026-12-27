@@ -1,7 +1,7 @@
 // Which file goes where (moves/plan.ts). Run with `npm test`.
 import assert from 'node:assert/strict';
 import type { PageFile } from '../pagetree';
-import { type Found, movedBy, nameProblem, planMove, planRename, reversed } from './plan';
+import { type Found, movedBy, nameProblem, planMove, planRename, reversed, spelled } from './plan';
 
 const items = (...paths: string[]): Found[] => paths.map((p) => (p.endsWith('/') ? { path: p.slice(0, -1), dir: true } : { path: p, dir: false }));
 const page = (path: string, id: string, parent?: string): PageFile => ({ path, id, kind: 'page', created: '', tree: { rank: 'a', ...(parent ? { parent } : {}) } });
@@ -45,6 +45,17 @@ const told = (plan: ReturnType<typeof planMove>): string[] => plan.groups.map((g
     { from: 'a/Life.forma', to: 'a/Year.forma', dir: false }, { from: `a/${copy}`, to: `a/${copy.replace('Life', 'Year')}`, dir: false }, { from: `a/${ours}`, to: `a/${ours.replace('Life', 'Year')}`, dir: false },
   ]);
 }
+
+// ---- only the case of a name: its conflict copies keep belonging to it
+{
+  const copy = 'plan.sync-conflict-20261201-101010-ABCDEFG.forma';
+  assert.deepEqual(planRename('a/plan.forma', 'Plan', items('a/', 'a/plan.forma', `a/${copy}`)), [
+    { from: 'a/plan.forma', to: 'a/Plan.forma', dir: false }, { from: `a/${copy}`, to: `a/${copy.replace('plan', 'Plan')}`, dir: false },
+  ]);
+}
+
+// ---- a folder typed in another case is the folder that is there
+assert.deepEqual(['trips/new/x', 'Trips', 'other', 'TRIPS/old/New'].map((d) => spelled(d, items('Trips/', 'Trips/Old/', 'trips.md'))), ['Trips/new/x', 'Trips', 'other', 'Trips/Old/New']);
 
 // ---- what stays where it is, and why
 {

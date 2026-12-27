@@ -6,7 +6,7 @@
 import { inTurn } from '../../src/core/files';
 import type { LinkFormat } from '../../src/moves/links';
 import { type Ask, type Done, Mover, type Plan } from '../../src/moves/mover';
-import { type Move, dirOf, mayNotGo, nameOf, nameProblem, planMove, planRename, type Refused } from '../../src/moves/plan';
+import { type Move, dirOf, mayNotGo, nameOf, nameProblem, planMove, planRename, type Refused, spelled } from '../../src/moves/plan';
 import { askWords, doneWords, leftWords, placeName } from '../../src/moves/words';
 import type { PageFile } from '../../src/pagetree';
 import type { KeyValue } from '../../src/space/viewmemory';
@@ -64,6 +64,7 @@ export class FileWork {
       openAt: (path) => host.stores().openAt(path),
       settled: () => host.stores().settled(),
       moved: (m) => host.moved(m),
+      undoable: () => host.stores().undoable(),
       followMap: (path, moves, change) => host.stores().follow(path, moves, change),
       followNote: (path, change) => host.stores().followNote(path, change),
       rules: () => this.rules(),
@@ -251,7 +252,7 @@ export class FileWork {
       placeholder: paths.length === 1 ? `Move ${nameOf(paths[0])} to…` : `Move ${paths.length} to…`,
       className: 'forma-search fw-palette fw-move-to',
       suggest: (q) => {
-        const typed = q.trim().split('/').map((p) => p.trim()).filter(Boolean).join('/'), low = typed.toLowerCase();
+        const typed = spelled(q.trim().split('/').map((p) => p.trim()).filter(Boolean).join('/'), items), low = typed.toLowerCase();
         if (low === '') return [...recent, ...all.filter((d) => !recent.includes(d))].map(row);
         const found = all.filter((d) => (d === '' ? placeName('') : d).toLowerCase().includes(low)).map(row);
         const free = !items.some((i) => i.path.toLowerCase() === low) && !inThem(typed) && typed.split('/').every((p) => nameProblem(p) === null);

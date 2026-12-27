@@ -75,6 +75,8 @@ export interface Relink {
   after: Paths;
   moves: readonly Move[];
   format: LinkFormat;
+  /** Words of links that were written for these moves already: they lead where they should, whatever they led to before. */
+  written?: ReadonlySet<string>;
 }
 
 /** What was changed in the links of one file: the words of a link before, and now. To be taken back, and only that. */
@@ -94,6 +96,7 @@ const decoded = (s: string): string => { try { return decodeURIComponent(s); } c
  * at [own] now. null: they still do, or never led to a file. [md]: ".md" is written out (in an address it always is).
  */
 function follow(name: string, old: string, own: string, r: Relink, md: boolean, back: Changed): string | null {
+  if (r.written?.has(name)) return null;
   const there = r.before.find(name, old);
   if (there === null) return null;
   const to = movedBy(there, r.moves);
@@ -109,6 +112,17 @@ function follow(name: string, old: string, own: string, r: Relink, md: boolean, 
   ];
   return tries.find((t) => r.after.find(t, own) === to) ?? null;
 }
+
+/**
+ * Would a second look at the same file take one of the links that [changed] says were written for one that is still to be
+ * changed? (Its words led to another file before the moves.)
+ */
+export const misread = (changed: Changed, old: string, own: string, r: Relink, back: Changed = []): boolean =>
+  changed.some(([, now]) => [false, true].some((md) => follow(now, old, own, r, md, back) !== null));
+
+/** In '...' in the properties an apostrophe is written twice: [change] gets, and gives, the words as they are. */
+const quoted = (props: string, change: (words: string) => string): string =>
+  props.split(/('(?:[^'\n]|'')*')/).map((p, i) => (i % 2 === 1 ? `'${change(p.slice(1, -1).replace(/''/g, "'")).replace(/'/g, "''")}'` : change(p))).join('');
 
 /**
  * [text], in the file that was at [old] and is at [own] now, with its links as they are to be after the moves. [changed]
@@ -145,9 +159,7 @@ export function relinkText(text: string, old: string, own: string, r: Relink, ch
     return out + words(part.slice(from));
   };
   const head = PROPERTIES.exec(text)?.[0] ?? '';
-  // (In '...' an apostrophe of a new name is written twice.)
-  const props = head && head.split(/('(?:[^'\n]|'')*')/).map((p, i) => (i % 2 === 1 ? `'${words(p.slice(1, -1).replace(/''/g, "'")).replace(/'/g, "''")}'` : words(p))).join('');
-  return props + outsideCode(text.slice(head.length));
+  return quoted(head, words) + outsideCode(text.slice(head.length));
 }
 
 /**
@@ -181,6 +193,8 @@ export function relinkSheets(sheets: unknown, old: string, own: string, r: Relin
 
 /** The words of the links in [text] that lead to files, each once, as written. */
 export function linkWords(text: string, out = new Set<string>()): Set<string> {
+  const head = text.includes("''") ? PROPERTIES.exec(text)?.[0] ?? '' : '';
+  if (head !== '') { quoted(head, (words) => { linkWords(words, out); return words; }); return linkWords(text.slice(head.length), out); }
   if (text.includes('[[')) retarget(text, (target) => { const name = target.split('#')[0].trim(); if (name !== '') out.add(name); return null; });
   if (text.includes('](')) {
     for (const m of text.matchAll(ADDRESS)) {
