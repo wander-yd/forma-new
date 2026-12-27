@@ -242,11 +242,9 @@ try {
     // A file that another program holds open stays, and that is said.
     const held = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${at('text.pdf')}', 'Open', 'Read', 'None'); 'held'; Start-Sleep 60`]);
     await new Promise((r) => { held.stdout.once('data', r); });
-    await page.locator('.fw-row.fw-file', { hasText: 'text' }).first().click({ modifiers: ['Control'] });
-    await page.locator('.fw-row.fw-file', { hasText: 'text' }).first().click({ button: 'right' });
-    const alone = page.locator('.fw-menu-item', { hasText: 'Rename' });
-    if (await alone.count()) await alone.click();
-    else { await page.keyboard.press('Escape'); ok(false, 'text.pdf is not alone selected'); }
+    await line('text').click({ button: 'right' }); // (it is not one of those selected: the menu is for it alone)
+    await page.locator('.fw-menu-item', { hasText: 'Rename' }).click();
+    await until(() => page.evaluate(() => document.activeElement?.classList.contains('fw-name')), 'the name of the PDF is typed');
     await page.keyboard.type('other');
     await page.keyboard.press('Enter');
     await until(() => page.evaluate(() => /text\.pdf stayed where it was/.test(document.querySelector('.fw-ask')?.textContent ?? '')), 'a file that is held open stays, and that is said');
