@@ -77,6 +77,8 @@ export interface Relink {
   format: LinkFormat;
   /** Words of links that were written for these moves already: they lead where they should, whatever they led to before. */
   written?: ReadonlySet<string>;
+  /** Takes the words of every link that is looked at. */
+  seen?: Set<string>;
 }
 
 /** What was changed in the links of one file: the words of a link before, and now. To be taken back, and only that. */
@@ -96,6 +98,7 @@ const decoded = (s: string): string => { try { return decodeURIComponent(s); } c
  * at [own] now. null: they still do, or never led to a file. [md]: ".md" is written out (in an address it always is).
  */
 function follow(name: string, old: string, own: string, r: Relink, md: boolean, back: Changed): string | null {
+  r.seen?.add(name);
   if (r.written?.has(name)) return null;
   const there = r.before.find(name, old);
   if (there === null) return null;
@@ -113,12 +116,27 @@ function follow(name: string, old: string, own: string, r: Relink, md: boolean, 
   return tries.find((t) => r.after.find(t, own) === to) ?? null;
 }
 
+/** The rules that change nothing, and only take the words of the links into [seen]. */
+export const onlySeen = (seen: Set<string>): Relink => ({ before: new Paths([]), after: new Paths([]), moves: [], format: 'shortest', seen });
+
+/** By what a text shows whether its links were written for some moves already: words that went with that, that came, and all that were written. */
+export interface Signs { gone: string[]; came: string[]; now: string[] }
+
 /**
- * Would a second look at the same file take one of the links that [changed] says were written for one that is still to be
- * changed? (Its words led to another file before the moves.)
+ * The signs of a file with the links [had], in which [changed] was written; null when a second look needs none, as no
+ * link that was written can be taken for one that is still to be changed (its words led to another file before the moves).
  */
-export const misread = (changed: Changed, old: string, own: string, r: Relink, back: Changed = []): boolean =>
-  changed.some(([, now]) => [false, true].some((md) => follow(now, old, own, r, md, back) !== null));
+export function signsOf(changed: Changed, had: ReadonlySet<string>, old: string, own: string, r: Relink, back: Changed = []): Signs | null {
+  if (!changed.some(([, now]) => [false, true].some((md) => follow(now, old, own, r, md, back) !== null))) return null;
+  const now = [...new Set(changed.map(([, w]) => w))];
+  return { gone: changed.map(([w]) => w).filter((w) => !now.includes(w)), came: now.filter((w) => !had.has(w)), now };
+}
+
+/** The rules for a text with the links [words] now: those that were written in it are left as they are. */
+export function lookedAt(r: Relink, signs: Signs | undefined, words: ReadonlySet<string>): Relink {
+  const has = (list: readonly string[]): boolean => list.some((w) => words.has(w));
+  return signs && (has(signs.came) || !has(signs.gone)) ? { ...r, written: new Set(signs.now) } : r;
+}
 
 /** In '...' in the properties an apostrophe is written twice: [change] gets, and gives, the words as they are. */
 const quoted = (props: string, change: (words: string) => string): string =>

@@ -157,12 +157,15 @@ export class MapStore {
    */
   follow(change: (sheets: XmindDoc['sheets']) => boolean): boolean {
     this.settle(null);
-    if (this.history.canUndo || this.history.canRedo) this.follows.push(change); // (also what is only in a step: a Node that was deleted)
+    this.followSteps(change);
     if (!change(this.doc.sheets)) return false;
     this.derived();
     this.changed(null);
     return true;
   }
+
+  /** The same for a map that has nothing to be changed now: what is only in a step (a Node that was deleted) gets it. */
+  followSteps(change: (sheets: XmindDoc['sheets']) => boolean): void { if (this.undoable) this.follows.push(change); }
 
   /**
    * The text of an .md that the map shows came from outside (EM2): the views draw it. No undo step and no save: the

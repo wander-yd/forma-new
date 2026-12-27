@@ -65,6 +65,7 @@ export class FileWork {
       settled: () => host.stores().settled(),
       moved: (m) => host.moved(m),
       undoable: () => host.stores().undoable(),
+      followSteps: (path, change) => host.stores().followSteps(path, change),
       followMap: (path, moves, change) => host.stores().follow(path, moves, change),
       followNote: (path, change) => host.stores().followNote(path, change),
       rules: () => this.rules(),

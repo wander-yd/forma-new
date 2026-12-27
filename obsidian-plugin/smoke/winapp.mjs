@@ -211,7 +211,7 @@ try {
   await part('files renamed and moved', async () => {
     const says = (n) => fs.readFile(at(n), 'utf8').catch(() => ''), there = (n) => existsSync(at(n));
     const folderLine = (name) => page.locator('.fw-row.fw-folder', { hasText: name }).first();
-    await fs.writeFile(at('Links.md'), 'To [[旅行/Trip.forma]].');
+    await fs.writeFile(at('Links.md'), 'To [[./旅行/Trip.forma]].');
     await until(() => line('Links').count(), 'the new note is in the list');
     await line('Chart').click();
     await page.keyboard.press('Escape');
@@ -234,11 +234,11 @@ try {
     await folderLine('Archive').click();
     await page.keyboard.press('Control+v');
     await until(() => there('Archive/旅行/Trip.forma') && !there('旅行'), 'a folder is moved with what is in it');
-    await until(async () => (await says('Links.md')) === 'To [[Trip.forma]].', 'the link in a note follows');
+    await until(async () => (await says('Links.md')) === 'To [[Archive/旅行/Trip.forma]].', 'the link in a note follows');
     await picture('moved');
     await page.locator('.fw-toast button').click();
     await until(() => there('旅行/Trip.forma') && !there('Archive/旅行'), 'Undo puts it back');
-    await until(async () => (await says('Links.md')) === 'To [[旅行/Trip.forma]].', 'and the link');
+    await until(async () => (await says('Links.md')) === 'To [[./旅行/Trip.forma]].', 'and the link');
     // A file that another program holds open stays, and that is said.
     const held = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${at('text.pdf')}', 'Open', 'Read', 'None'); 'held'; Start-Sleep 60`]);
     await new Promise((r) => { held.stdout.once('data', r); });

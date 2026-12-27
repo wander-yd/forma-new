@@ -86,6 +86,7 @@ class App {
       settled: () => this.stores.settled(),
       moved: (m) => { this.heard.push(m); this.stores.rename(m.from, m.to); },
       undoable: () => this.stores.undoable(),
+      followSteps: (path, change) => this.stores.followSteps(path, change),
       followMap: (p, m, c) => this.stores.follow(p, m, c),
       followNote: (p, c) => this.stores.followNote(p, c),
       rules: async () => ({ format: 'shortest', updates: this.updates }),
@@ -468,25 +469,26 @@ void (async () => {
   // ---- a new link whose words led to another file before: a second look, and the next start, leave it as it is
   for (const crash of [false, true]) {
     for (let n = 0; n < 40; n++) {
-      const d = new Disk(), app = new App(d);
+      const d = new Disk(), app = new App(d), typed = '[[a/X]] and [[b/X]] [[Other]]';
       for (const p of ['a/X.md', 'c/b/X.md', 'a/pic.png', 'a/b/pic.png', 'c/pic.png']) d.put(p, 'x');
       d.put('n.md', '[[a/X]] and [[b/X]]');
       d.put('a/b/p.md', '![](../pic.png) ![](./pic.png)');
       d.put('S.forma', map('s', [node('l', '[[a/X]] and [[b/X]]')]));
       d.folders.add('b');
       let times = 0;
-      if (!crash) app.meanwhile = () => { if (times++ === 0 && n === 1) d.put('n.md', '[[a/X]] and [[b/X]] typed'); };
+      if (!crash) app.meanwhile = () => { if (times++ === 0 && n === 1) d.put('n.md', typed); };
       const go = (a: App): Promise<unknown> => a.mover.move((items) => [...planMove(['a/X.md'], 'b', items, []).groups, ...planMove(['a/b/p.md'], 'a', items, []).groups]);
       if (crash) d.left = n;
       await go(app).catch(() => {});
       for (let i = 0; i < 200; i++) await null;
       if (crash ? d.left > 0 : n === 1) n = 40;
       d.left = Infinity;
+      if (crash && n % 2 === 1 && d.say('n.md') === '[[a/X]] and [[b/X]]') d.put('n.md', typed); // (typed in Obsidian before the app is started again)
       if (crash) { const next = new App(d); await next.mover.resume(); await next.stores.settled(); for (let i = 0; i < 200; i++) await null; }
       if (!d.map.has('b/X.md')) continue;
-      assert.match(d.say('n.md'), /^\[\[\/?b\/X(\.md)?\]\] and \[\[c\/b\/X\]\]( typed)?$/, `${crash} ${n}`);
+      assert.match(d.say('n.md'), /^\[\[\/?b\/X(\.md)?\]\] and \[\[c\/b\/X\]\]( \[\[Other\]\])?$/, `${crash} ${n}`);
       const r = nodes(d, 'S.forma')[0].title;
-      assert.equal(r, d.say('n.md').replace(' typed', ''), `${crash} ${n}`);
+      assert.equal(r, d.say('n.md').replace(' [[Other]]', ''), `${crash} ${n}`);
       assert.equal(d.say('a/p.md'), '![](./pic.png) ![](b/pic.png)', `${crash} ${n}`);
       assert.equal(d.kept, null);
     }
@@ -497,6 +499,10 @@ void (async () => {
     const d = vault(), app = new App(d), rome = await app.stores.open('Plans/Rome.forma');
     rome.edit((doc) => { doc.sheets[0].rootTopic.children!.detached = []; return true; });
     await app.move(['Plans/Trip.md'], 'Done');
+    let ended = 0;
+    rome.attach({ typing: true, settle: () => { ended++; }, changed: () => {} } as unknown as Parameters<typeof rome.attach>[0]);
+    await app.move(['Home.md'], 'Done');
+    assert.equal(ended, 0, 'typing goes on in a map that has nothing to do with it');
     rome.step(false, null);
     const [a, b] = detachedOf(rome.doc.sheets[0].rootTopic);
     assert.deepEqual([a.title, (b.formaDoc as { file: string }).file], ['[[Trip]]', 'Done/Trip.md']);

@@ -339,6 +339,9 @@ export class MapStores {
     }
   }
 
+  /** The same for the steps only of the map open at [path] (MapStore.followSteps). */
+  followSteps(path: string, change: (sheets: RawSheet[]) => boolean): void { this.entries.get(path)?.store?.followSteps(change); }
+
   /** The .md at [path] follows files that moved: [change] is made in its text as it is now, also where a map shows it. Whether the file has it. */
   followNote(path: string, change: (text: string) => string): Promise<boolean> {
     return this.md.change(path, change, () => (this.options.now?.() ?? new Date()).getTime());

@@ -43,6 +43,15 @@ async function run(): Promise<void> {
   }
   assert.equal(storage.items.size, 0);
 
+  // No room for a longer name: it is still found now, and nothing is lost of it or of the others.
+  for (const p of ['a/One.forma', 'a/Two.forma']) a.put(p, { bytes, at: 8 });
+  const set = storage.setItem.bind(storage);
+  storage.setItem = (k, v) => { if (k.endsWith('long/One.forma')) throw new Error('quota'); set(k, v); };
+  a.moved('a', 'long');
+  storage.setItem = set;
+  assert.deepEqual([(await a.get('long/One.forma'))?.at, (await a.get('long/Two.forma'))?.at, (await new DeviceDrafts('f1', storage).get('a/One.forma'))?.at], [8, 8, 8]);
+  for (const p of ['long/One.forma', 'long/Two.forma', 'a/One.forma']) await a.clear(p);
+
   // Too big for localStorage: not written there (and an older one is dropped).
   const big = new Uint8Array(Math.ceil(LOCAL_LIMIT / 4 * 3) + 10);
   a.put('Big.forma', { bytes: big, at: 1 });

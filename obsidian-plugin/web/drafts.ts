@@ -107,15 +107,24 @@ export class DeviceDrafts implements Drafts {
 
   moved(from: string, to: string): void {
     const start = localKey(this.folder, '');
-    try {
-      const all = Array.from({ length: this.storage?.length ?? 0 }, (_, n) => this.storage!.key(n)).filter((k) => k !== null && k.startsWith(start)) as string[];
-      for (const key of all) {
-        const now = movedPath(key.slice(start.length), from, to), text = now === null ? null : this.storage!.getItem(key);
+    let all: (string | null)[] = [];
+    try { all = Array.from({ length: this.storage?.length ?? 0 }, (_, n) => this.storage!.key(n)); } catch { /* not allowed: nothing is there */ }
+    for (const key of all) {
+      const path = key?.startsWith(start) ? key.slice(start.length) : null, now = path === null ? null : movedPath(path, from, to);
+      if (key === null || path === null || now === null) continue;
+      let text: string | null = null;
+      try {
+        text = this.storage!.getItem(key);
         if (text === null) continue;
         this.storage!.removeItem(key); // (first: there may be no room for both)
         this.storage!.setItem(start + now, text);
+      } catch {
+        // No room for the longer name: it stays where it was, and is known here until the page goes.
+        try { if (text !== null) this.storage!.setItem(key, text); } catch { /* there was room for it just now */ }
+        const draft = this.getLocal(path);
+        if (draft) this.memory.set(now, draft);
       }
-    } catch { /* IndexedDB has it */ }
+    }
     for (const [path, draft] of [...this.memory]) {
       const now = movedPath(path, from, to);
       if (now !== null) { this.memory.delete(path); this.memory.set(now, draft); }

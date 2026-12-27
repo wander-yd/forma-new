@@ -100,8 +100,8 @@ export class FileSaver implements Saver {
     };
   }
 
-  /** The draft that is in the map and not in the file yet: the path it is kept under, and what `stashes` was then. */
-  private mergedDraft: { path: string; stashes: number } | null = null;
+  /** The draft that is in the map and not in the file yet: what `stashes` was then. */
+  private mergedDraft: { stashes: number } | null = null;
 
   /** Runs [work] in the queue, after what is there; it counts as pending until it is done. */
   private inQueue(work: () => Promise<void>): void {
@@ -265,7 +265,7 @@ export class FileSaver implements Saver {
     if (this.docs.shows(snap.content)) snap.content = this.docs.forDraft(snap.content);
     drafts.put(path, { bytes: packMap(snap), at: this.file.editedAt });
     // Forgotten when the saves have finished (the page stayed), unless the map was kept again since.
-    void this.queue.idle().then(() => { if (this.count === 0 && !this.file.unsaved && this.path === path && this.stashes === mine) return drafts.clear(path); }).catch(() => {});
+    void this.queue.idle().then(() => { if (this.count === 0 && !this.file.unsaved && this.stashes === mine) return drafts.clear(this.path); }).catch(() => {});
   }
 
   /** The map was opened: a draft left by a page that went with a save not finished is merged in (never over a newer file). */
@@ -279,8 +279,8 @@ export class FileSaver implements Saver {
       await this.look(); // the map first shows what the file has now
       if (this.store?.typing) return; // not under the typing: the draft stays for the next time
       const done = await this.incoming.draft(draft);
-      if (done === true) await drafts.clear(path);
-      else if (done === 'waits') this.mergedDraft = { path, stashes: this.stashes };
+      if (done === true) await drafts.clear(this.path); // (it went along when the file was moved meanwhile)
+      else if (done === 'waits') this.mergedDraft = { stashes: this.stashes };
     });
   }
 
@@ -334,7 +334,7 @@ export class FileSaver implements Saver {
       // The map a draft was merged into is in the file now: the draft is forgotten, unless the page kept a newer one since.
       const mine = this.mergedDraft;
       this.mergedDraft = null;
-      if (mine?.stashes === this.stashes) await this.drafts?.clear(mine.path).catch(() => {});
+      if (mine?.stashes === this.stashes) await this.drafts?.clear(this.path).catch(() => {});
       return;
     }
     if (disk === 'closed') { this.notSaved(); return; }
