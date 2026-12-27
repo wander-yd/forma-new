@@ -68,6 +68,12 @@ const told = (plan: ReturnType<typeof planMove>): string[] => plan.groups.map((g
   assert.equal(nameProblem('旅行 (2) & Co.'), null);
 }
 
+// ---- Forma's own folders and those of other programs are no place for a file: it could not be moved again
+for (const into of ['planner', 'planner/2026', 'Forma search copies', '.obsidian', 'a/.git']) {
+  const { groups, refused } = planMove(['a.md', 'b.md'], into, items('a.md', 'b.md', `${into}/`), []);
+  assert.deepEqual([groups, refused.map((x) => x.path)], [[], ['a.md', 'b.md']], into);
+}
+
 // ---- there and back
 {
   const moves = [{ from: 'a', to: 'c/a', dir: true }, { from: 'a.md', to: 'c/a.md', dir: false }];

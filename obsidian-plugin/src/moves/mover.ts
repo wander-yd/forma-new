@@ -1,8 +1,8 @@
 // Moves and renames files and folders, and what leads to them follows (docs/design/standalone-app.md §13, A3b): the app's
 // file list, its page list and a page that is renamed with its title all come here. One go after the other.
 //
-// A go is written down on this device before its first file moves, and forgotten when the last link is written: after a
-// crash, or the power cut, the next start does the rest (resume). A group that cannot be moved (moves/plan.ts) is put back
+// A go is written down on this device before its first file moves, and so is a page's new name before its file has it. That is
+// forgotten when the last link is written: after a crash, or the power cut, the next start does the rest (resume). A group that cannot be moved (moves/plan.ts) is put back
 // and told; the others go. The last go can be taken back (undo): the files go back, and of the texts only the links that
 // were changed, so what was typed since stays.
 // No page, no timers: the files, the open maps and what is asked of the person are handed in.
@@ -12,7 +12,7 @@ import { isConflictCopy } from '../store/saves';
 import { COPY_FOLDER, inFolder } from '../search/folder';
 import type { RawSheet } from '../xmind';
 import { type Changed, type LinkFormat, Paths, type Relink, type Said, concerned, linkWords, relinkSheets, relinkText, sheetWords } from './links';
-import { type Found, type Group, type Move, type Refused, movedBy, nameOf, reversed } from './plan';
+import { type Found, type Group, type Move, type Refused, dirOf, movedBy, nameOf, reversed } from './plan';
 
 export interface FoundFile extends Found { mtime: number; size: number }
 
@@ -51,15 +51,17 @@ export interface MoverHost {
   /** Where a go is written down on this device. set() throws when it cannot be kept. */
   journal: { get(): string | null; set(text: string | null): void };
   wait(ms: number): Promise<void>;
-  /** The links that follow a rename of Forma's own (renamed) are done, or could not be. */
-  followed(done: Pick<Done, 'links' | 'failed' | 'unchanged'>): void;
+  /** The links that followed behind (a page's new name; a go whose links had to wait) are done, or could not be. */
+  followed(done: Links): void;
+  /** They have to wait still, and why. */
+  waits(why: string): void;
 }
 
+/** What goes where, worked out from what is there at that moment (it can be asked again, when a page got another name meanwhile). */
+export type Plan = (items: readonly FoundFile[]) => Promise<readonly Group[]> | readonly Group[];
+
 /** What came of a go. */
-export interface Done {
-  moved: Move[];
-  /** What stayed, and why. */
-  left: Refused[];
+export interface Links {
   /** Files whose links were changed. */
   links: number;
   /** Files whose links could not be changed. */
@@ -68,8 +70,15 @@ export interface Done {
   unchanged: number;
 }
 
-interface Journal {
-  v: 1;
+export interface Done extends Links {
+  moved: Move[];
+  /** What stayed, and why. */
+  left: Refused[];
+  /** The files moved, but the links have to wait (why): they follow before the next go, or at the next start. */
+  later?: string;
+}
+
+interface Go {
   groups: Group[];
   links: boolean;
   format: LinkFormat;
@@ -77,10 +86,15 @@ interface Journal {
   back?: [string, Changed][];
 }
 
+/** What is written down on the device. [names]: files that Forma itself gives another name, whose links are still to follow. */
+interface Journal { v: 1; go?: Go; names: Move[] }
+
 /** More files than this are told before their links are changed. */
 export const MANY = 20;
 /** A note that Obsidian has open too can be written over by it just after: it is looked at again after these times (ms). */
 export const AGAIN = [2500, 6000];
+/** A file that could not be read is tried once more after this (ms). */
+export const UNREAD = 400;
 /** So many files are read at once. */
 const ABREAST = 8;
 
@@ -90,21 +104,46 @@ const isMap = (path: string): boolean => extOf(path) === 'forma';
 /** The notes and spaces whose links follow. (The search copies are written anew; a conflict copy is what another device has.) */
 const hasLinks = (path: string): boolean => (extOf(path) === 'md' || isMap(path)) && !hidden(path) && !inFolder(COPY_FOLDER, path) && !isConflictCopy(path);
 
+const NOTHING: Done = { moved: [], left: [], links: 0, failed: [], unchanged: 0 };
+
+/** Several names one after the other are one move, from the first to the last. */
+function composed(names: readonly Move[]): Move[] {
+  const out: Move[] = [];
+  for (const m of names) {
+    const before = out.find((x) => x.to === m.from);
+    if (before) before.to = m.to; else out.push({ ...m });
+  }
+  return out.filter((m) => m.from !== m.to);
+}
+
 export class Mover {
   private tail: Promise<unknown> = Promise.resolve();
   /** What the files say that were read before, while they stay as they were. */
   private readonly said = new Map<string, { mtime: number; size: number; said: Said }>();
+  /** Files that cannot be read, as they were when that was said. */
+  private readonly unread = new Map<string, string>();
   /** The last go, to be taken back. */
   private last: { moves: Move[]; changed: Map<string, Changed> } | null = null;
   /** The notes just written are looked at again; the next go does not wait for that but does it at once. */
   private again: (() => Promise<void>) | null = null;
-  /** Renames made by Forma itself, whose links are still to follow. */
+  /** Everything that was moved since the start, one after the other: what was asked for is still found (follower). */
+  private readonly log: Move[] = [];
+  /** The go that is written down. */
+  private going: Go | null = null;
+  /** A go whose files moved and whose links could not follow yet. */
+  private unfinished: { go: Go; moved: Move[] } | null = null;
+  /** Renames made by Forma itself, whose links are still to follow; and those that are just being made. */
   private waiting: Move[] = [];
+  private coming: Move[] = [];
 
   constructor(private readonly host: MoverHost) {}
 
   private queue<T>(job: () => Promise<T>): Promise<T> {
-    const run = this.tail.then(async () => { await this.again?.(); return job(); });
+    const run = this.tail.then(async () => {
+      await this.again?.();
+      if (this.unfinished) this.host.followed(await this.follow(this.unfinished.go, this.unfinished.moved));
+      return job();
+    });
     this.tail = run.catch(() => {});
     return run;
   }
@@ -115,80 +154,131 @@ export class Mover {
   /** Is there a go that can be taken back? */
   get canUndo(): boolean { return this.last !== null; }
 
-  /** Moves [groups]; null: the person said no. What cannot be moved is told in the answer. */
-  move(groups: readonly Group[]): Promise<Done | null> {
+  /** Where a path of this moment is later on, whatever is moved until then. */
+  follower(): (path: string) => string {
+    const from = this.log.length;
+    return (path) => this.log.slice(from).reduce((p, m) => movedBy(p, [m]), path);
+  }
+
+  /** Writes down what is under way. Throws when the device has no room. */
+  private note(): void {
+    const names = [...this.waiting, ...this.coming];
+    this.host.journal.set(this.going || names.length > 0 ? JSON.stringify({ v: 1, ...(this.going ? { go: this.going } : {}), names } satisfies Journal) : null);
+  }
+
+  /** The same for a page's new name, which is not kept back when there is no room. */
+  private noteNames(): void { try { this.note(); } catch { /* not kept: only a crash just now would leave its links behind */ } }
+
+  /** Moves what [plan] says; null: the person said no. What cannot be moved is told in the answer. */
+  move(plan: Plan): Promise<Done | null> {
     return this.queue(async () => {
-      if (groups.length === 0) return { moved: [], left: [], links: 0, failed: [], unchanged: 0 };
-      const { items, more } = await this.host.all();
-      if (more) throw new Error('There are too many files here to see which links lead to these');
-      const { format, updates } = await this.host.rules();
-      const moves = groups.flat(), r = this.relink(items, moves, format);
-      await this.host.settled();
-      const links = (await this.touched(items, r)).filter((t) => t.what === 'links').length;
-      const others = await this.named(items, moves);
-      let answer: 'links' | 'files' | null = 'links';
-      if (others.length > 0 || links > MANY || (links > 0 && updates === false)) answer = await this.host.ask({ links, others, off: updates === false });
-      return answer === null ? null : this.go({ v: 1, groups: groups.map((g) => [...g]), links: answer === 'links', format });
+      let answer: 'links' | 'files' | null | undefined;
+      for (;;) {
+        // (What was typed is saved first: a page's title may give its file another name.)
+        await this.host.settled();
+        await this.laggards();
+        const mark = this.log.length;
+        const { items, more } = await this.host.all();
+        if (more) throw new Error('There are too many files here to see which links lead to these');
+        const groups = await plan(items);
+        if (groups.length === 0) return NOTHING;
+        const { format, updates } = await this.host.rules();
+        if (answer === undefined) {
+          const moves = groups.flat(), r = this.relink(items, moves, format);
+          const links = (await this.touched(items, r)).filter((t) => t.what === 'links').length;
+          const others = await this.named(items, moves, r);
+          answer = others.length > 0 || links > MANY || (links > 0 && updates === false) ? await this.host.ask({ links, others, off: updates === false }) : 'links';
+          if (answer === null) return null;
+          await this.host.settled();
+        }
+        if (this.log.length === mark) return this.go({ groups: groups.map((g) => [...g]), links: answer === 'links', format });
+      }
     });
   }
 
   /**
-   * A file that Forma itself just gave another name (a page whose title changed, a page moved in the page list), at once:
-   * whoever renamed it may be a save that is waited for otherwise. Its links follow behind that. It is not taken back here.
+   * A file that Forma itself gives another name (a page whose title changed, a page moved in the page list), at once:
+   * whoever renames it may be a save that is waited for otherwise. Its links follow behind that. It is not taken back here.
    */
   async renamed(from: string, to: string): Promise<void> {
+    const m: Move = { from, to, dir: false };
     await this.host.hold(from, async () => {
-      await this.host.rename(from, to);
-      this.host.moved({ from, to, dir: false });
+      this.coming.push(m);
+      this.noteNames();
+      try {
+        await this.host.rename(from, to);
+      } catch (e) {
+        this.coming = this.coming.filter((x) => x !== m);
+        this.noteNames();
+        throw e;
+      }
+      this.coming = this.coming.filter((x) => x !== m);
+      this.waiting.push(m);
+      this.log.push({ ...m });
+      this.host.moved({ ...m });
     });
     this.last = null; // (it may be about the same file)
-    this.waiting.push({ from, to, dir: false });
-    if (this.waiting.length === 1) void this.queue(async () => {
-      await this.host.settled();
-      // (Several names one after the other are one move, from the first to the last.)
-      const moves: Move[] = [];
-      for (const m of this.waiting.splice(0)) {
-        const before = moves.find((x) => x.to === m.from);
-        if (before) before.to = m.to; else moves.push({ ...m });
-      }
-      const { format, updates } = await this.host.rules(), real = moves.filter((m) => m.from !== m.to);
-      // (Obsidian's setting is off, and nobody is asked for a title that was typed: the links stay, and that is said.)
-      const done = await this.follow({ v: 1, groups: [real], links: updates !== false, format }, real);
-      this.last = null;
-      this.host.followed(done);
-    }).catch(() => {});
+    void this.queue(() => this.laggards()).catch((e) => this.host.waits((e as Error).message));
+  }
+
+  /** The links to the files that Forma gave another name follow; null when there is none. */
+  private async names(): Promise<Links | null> {
+    if (this.waiting.length === 0) return null;
+    const { format, updates } = await this.host.rules();
+    // (Obsidian's setting is off, and nobody is asked for a title that was typed: the links stay, and that is said.)
+    return this.follow({ groups: [], links: updates !== false, format }, []);
+  }
+
+  private async laggards(): Promise<void> {
+    const done = await this.names();
+    if (done) this.host.followed(done);
   }
 
   /** Takes the last go back, as far as nothing was done to its files since; null when there is none. */
   undo(): Promise<Done | null> {
     return this.queue(async () => {
-      const last = this.last;
+      await this.host.settled();
+      const { last } = this;
       this.last = null;
       if (!last) return null;
       const { format } = await this.host.rules();
-      await this.host.settled();
       const back = reversed(last.moves);
-      const done = await this.go({ v: 1, groups: back.map((m) => [m]), links: true, format, back: [...last.changed].map(([path, c]) => [movedBy(path, back), c]) });
+      const done = await this.go({ groups: back.map((m) => [m]), links: true, format, back: [...last.changed].map(([path, c]) => [movedBy(path, back), c]) });
       this.last = null; // (it is not done again)
       return done;
     });
   }
 
-  /** The rest of a go that was cut off, as the app starts; null when there was none. */
+  /** The rest of what was cut off, as the app starts; null when there was nothing. */
   resume(): Promise<Done | null> {
     return this.queue(async () => {
       let j: Journal;
       try {
         const v = JSON.parse(this.host.journal.get() ?? 'null') as Journal | null;
-        if (v?.v !== 1 || !Array.isArray(v.groups)) return null;
+        if (v?.v !== 1 || !Array.isArray(v.names) || (v.go && !Array.isArray(v.go.groups))) return null;
         j = v;
       } catch {
         return null;
       }
-      const done = await this.go(j, true);
+      this.waiting = j.names;
+      let done: Done | null;
+      if (j.go) done = await this.go(j.go, true);
+      else {
+        await this.wereDone();
+        const moved = composed(this.waiting), links = await this.names();
+        done = links && { moved, left: [], ...links };
+      }
       this.last = null;
       return done;
     });
+  }
+
+  /** Of the names that were written down, only those that the files got before all was cut off. */
+  private async wereDone(): Promise<void> {
+    const kept: Move[] = [];
+    for (const m of [...this.waiting].reverse()) if (kept.some((k) => k.from === m.to) || (await this.host.exists(m.to))) kept.unshift(m);
+    this.waiting = kept;
+    if (!this.going) this.noteNames();
   }
 
   // ------------------------------------------------------------ one go
@@ -198,14 +288,16 @@ export class Mover {
     return { before: new Paths(files), after: new Paths(files.map((f) => movedBy(f, moves))), moves, format };
   }
 
-  private async go(j: Journal, again = false): Promise<Done> {
+  private async go(go: Go, again = false): Promise<Done> {
+    this.going = go;
     try {
-      this.host.journal.set(JSON.stringify(j));
+      this.note();
     } catch {
+      this.going = null;
       throw new Error('This device has no room to note down what is moved, so nothing was moved');
     }
     const moved: Move[] = [], left: Refused[] = [];
-    for (const group of j.groups) {
+    for (const group of go.groups) {
       const done: Move[] = [];
       try {
         for (const m of group) { await this.one(m, again); done.push(m); }
@@ -218,47 +310,78 @@ export class Mover {
         }
       }
     }
-    return { moved, left, ...(await this.follow(j, moved)) };
+    if (again) await this.wereDone();
+    this.last = moved.length > 0 ? { moves: [...moved], changed: new Map() } : null;
+    try {
+      return { moved, left, ...(await this.follow(go, moved)) };
+    } catch (e) {
+      this.unfinished = { go, moved };
+      return { ...NOTHING, moved, left, later: (e as Error).message };
+    }
   }
 
   /** One file or folder, and whoever knows it by its path. [again]: a go that was cut off, of which it may be done already. */
   private async one(m: Move, again = false): Promise<void> {
     const { host } = this;
-    if (again && !(await host.exists(m.from)) && (await host.exists(m.to))) { host.moved(m); return; }
+    const over = (): void => {
+      for (const w of this.waiting) w.to = movedBy(w.to, [m]);
+      this.log.push({ ...m });
+      host.moved({ ...m });
+    };
+    // (Then it may also have got another name since.)
+    if (again && !(await host.exists(m.from)) && (this.waiting.some((w) => w.from === m.to) || (await host.exists(m.to)))) { over(); return; }
     // No save of an open map or note comes between the disk's rename and theirs: it would make the old file again.
     const held = [...new Set([m.from, ...host.openAt(m.from)])];
-    const work = async (): Promise<void> => { await host.rename(m.from, m.to); host.moved(m); };
+    const work = async (): Promise<void> => { await host.rename(m.from, m.to); over(); };
     await held.reduceRight<() => Promise<void>>((inner, path) => () => host.hold(path, inner), work)();
   }
 
-  /** The links follow [moves], which are done; then the go is over. */
-  private async follow(j: Journal, moves: readonly Move[]): Promise<Omit<Done, 'moved' | 'left'>> {
+  /** The links follow [moved], which are done, and the names that Forma gave files itself until now; then the go is over. */
+  private async follow(go: Go, moved: readonly Move[]): Promise<Links> {
     const { host } = this;
     const failed: string[] = [], notes: { path: string; change: (text: string) => string }[] = [];
     const changed = new Map<string, Changed>();
-    let links = 0, unchanged = 0;
-    if (moves.length > 0) {
-      const now = (await host.all()).items, back = reversed(moves);
+    let links = 0, unchanged = 0, names: Move[] = [], mark = this.log.length;
+    if (moved.length > 0 || this.waiting.length > 0) {
+      // (What is read of the folder has to be from one moment, with the names of that moment.)
+      let now: readonly FoundFile[];
+      do { mark = this.log.length; now = (await host.all()).items; } while (mark !== this.log.length);
+      names = [...this.waiting];
+      const here = this.follower();
+      // A name given after the move is one from where the file was before it, so it comes first: the first that fits counts.
+      const theirs = moved.map(({ from, to, dir }): Move => ({ from: to, to: from, dir }));
+      const moves = [...composed(names).map((m) => ({ ...m, from: movedBy(m.from, theirs) })).filter((m) => m.from !== m.to), ...moved];
+      const back = moves.map(({ from, to, dir }): Move => ({ from: to, to: from, dir }));
       const items = now.map((i) => ({ ...i, path: movedBy(i.path, back) }));
-      const r = this.relink(items, moves, j.format), was = new Map(j.back ?? []);
-      const touched = await this.touched(items, r, was, moves);
-      if (!j.links) unchanged = touched.filter((t) => t.what === 'links').length;
-      await this.each(touched.filter((t) => j.links || t.what === 'docs' || isMap(t.path)), async ({ path: old, what }) => {
-        const path = movedBy(old, moves), mine: Changed = [];
-        const rules = j.links ? r : { ...r, before: new Paths([]) }; // (without the links: only where the shown notes are)
+      const r = this.relink(items, moves, go.format), was = new Map(go.back ?? []);
+      const at = (path: string): string => here(movedBy(path, moves));
+      const unread: FoundFile[] = [], touched = await this.touched(items, r, { was, at, unread });
+      if (unread.length > 0) {
+        const still: FoundFile[] = [];
+        await host.wait(UNREAD);
+        touched.push(...(await this.touched(unread, r, { was, at, unread: still })));
+        // (Said once: a file that is broken would be named after every move.)
+        for (const { path, mtime, size } of still) if (this.unread.get(at(path)) !== `${mtime} ${size}`) { this.unread.set(at(path), `${mtime} ${size}`); failed.push(at(path)); }
+      }
+      if (!go.links) unchanged = touched.filter((t) => t.what === 'links').length;
+      await this.each(touched.filter((t) => go.links || t.what === 'docs' || isMap(t.path)), async ({ path: old, what }) => {
+        const path = at(old), mine: Changed = [];
+        const rules = go.links ? r : { ...r, before: new Paths([]) }; // (without the links: only where the shown notes are)
         const ok = await (isMap(path)
           ? host.followMap(path, moves, (sheets) => relinkSheets(sheets, old, path, rules, mine, was.get(path)))
           : host.followNote(path, (text) => relinkText(text, old, path, rules, mine, was.get(path)))).catch(() => false);
         if (!ok) { failed.push(path); return; }
-        if (what === 'links' && j.links) links++;
+        if (what === 'links' && go.links) links++;
         if (mine.length > 0) changed.set(path, mine);
         if (!isMap(path)) notes.push({ path, change: (text) => relinkText(text, old, path, rules, [], was.get(path)) });
       });
     }
-    host.journal.set(null);
-    this.last = moves.length > 0 ? { moves: [...moves], changed } : null;
+    this.going = this.unfinished = null;
+    this.waiting = this.waiting.filter((m) => !names.includes(m));
+    this.last = moved.length > 0 && names.length === 0 && mark === this.log.length ? { moves: [...moved], changed } : null;
+    this.note();
     if (notes.length > 0) void this.lookAgain(notes);
-    return { links, failed, unchanged };
+    return { links, failed: failed.sort(), unchanged };
   }
 
   /**
@@ -283,39 +406,49 @@ export class Mover {
 
   // ------------------------------------------------------------ which files
 
-  /** The notes and spaces whose text has to change for [r], by the path before the moves; [moves]: they are done, the files are read where they are now. */
-  private async touched(items: readonly FoundFile[], r: Relink, back?: ReadonlyMap<string, Changed>, moves: readonly Move[] = []): Promise<{ path: string; what: 'links' | 'docs' }[]> {
+  /**
+   * The notes and spaces whose text has to change for [r], by the path before the moves. [now]: they are done: where a file
+   * is now, what the go before changed in it (was), and the files that cannot be read (they are put there).
+   */
+  private async touched(items: readonly FoundFile[], r: Relink, now?: { at: (path: string) => string; was: ReadonlyMap<string, Changed>; unread: FoundFile[] }): Promise<{ path: string; what: 'links' | 'docs' }[]> {
     const out: { path: string; what: 'links' | 'docs' }[] = [];
     const files = items.filter((i) => !i.dir && hasLinks(i.path));
     await this.each(files, async (i) => {
-      const at = movedBy(i.path, moves), what = concerned(await this.saidBy(at, i), i.path, r) ?? (back?.has(movedBy(i.path, r.moves)) ? 'links' : null);
+      const said = await this.saidBy(now?.at(i.path) ?? i.path, i);
+      if (!said) { now?.unread.push(i); return; }
+      const what = concerned(said, i.path, r) ?? (now?.was.has(movedBy(i.path, r.moves)) ? 'links' : null);
       if (what) out.push({ path: i.path, what });
     });
     return out.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
 
-  private async saidBy(path: string, stamp: { mtime: number; size: number }): Promise<Said> {
+  /** What leads out of the file at [path]; null when it cannot be read. */
+  private async saidBy(path: string, stamp: { mtime: number; size: number }): Promise<Said | null> {
     const kept = this.said.get(path);
     if (kept && kept.mtime === stamp.mtime && kept.size === stamp.size) return kept.said;
+    if (stamp.size === 0) return { words: [], docs: [] };
     let said: Said;
     try {
       const docs = new Set<string>();
       const words = isMap(path) ? sheetWords(readMap(await this.host.readBytes(path)).sheets, docs) : linkWords(await this.host.read(path));
       said = { words: [...words], docs: [...docs] };
     } catch {
-      return { words: [], docs: [] }; // (it cannot be read, so nothing in it can be changed either)
+      return null;
     }
     this.said.set(path, { mtime: stamp.mtime, size: stamp.size, said });
     return said;
   }
 
-  /** What of Obsidian's names the files that move by their path. */
-  private async named(items: readonly FoundFile[], moves: readonly Move[]): Promise<string[]> {
+  /** What of Obsidian's names the files that move by their path, or links to them so that it leads nowhere then. */
+  private async named(items: readonly FoundFile[], moves: readonly Move[], r: Relink): Promise<string[]> {
     const out: string[] = [];
     const theirs = items.filter((i) => !i.dir && (i.path === '.obsidian/bookmarks.json' || (['canvas', 'base'].includes(extOf(i.path)) && !hidden(i.path))));
+    // (In quotes: a file as it is called, a folder also as the start of a path, a note also without its ending, as Bases can say it.)
+    const says = (text: string, path: string, ends: string): boolean => text.split(path).some((after, n, all) => n > 0 && /["']$/.test(all[n - 1]) && new RegExp(`^(?:${ends})`).test(after));
     await this.each(theirs, async (i) => {
       const text = await this.host.read(i.path).catch(() => '');
-      if (moves.some((m) => text.includes(`"${m.from}"`) || (m.dir && text.includes(`"${m.from}/`)))) out.push(i.path);
+      const byName = moves.some((m) => says(text, m.from, m.dir ? '\\\\?["\'/]' : '\\\\?["\'#]') || (!m.dir && dirOf(m.from) !== '' && m.from.endsWith('.md') && says(text, m.from.slice(0, -3), '\\\\?["\'#]')));
+      if (byName || concerned({ words: [...linkWords(text)], docs: [] }, i.path, r) !== null) out.push(i.path);
     });
     return out.sort();
   }

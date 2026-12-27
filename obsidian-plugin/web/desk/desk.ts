@@ -26,6 +26,7 @@ import { type Move, movedBy } from '../../src/moves/plan';
 import type { MapStores } from '../../src/store/registry';
 import { LookMemory } from '../../src/space/lookmemory';
 import { OutsideMoves } from '../../src/store/outsidemoves';
+import { ViewMemory } from '../../src/space/viewmemory';
 import { movedPath } from '../../src/store/saves';
 import type { FormaIndex } from '../../src/note/linkindex';
 import type { Place, ShellFiles } from '../places';
@@ -217,6 +218,7 @@ export class DeskApp extends WebApp {
       if (front) { this.listing = dirOf(front.path); void this.memory.set('last:' + this.folderId, front.path); }
     }
     for (const kept of [new LookMemory(this.kept), new RecentPlaces(this.kept), new PdfPageMemory(this.kept), new SheetMemory(this.kept)]) kept.renamed(from, to);
+    new ViewMemory(this.kept).renamed(from, to);
     this.redraw();
     this.keep();
   }
@@ -258,9 +260,14 @@ export class DeskApp extends WebApp {
 
   /** The tabs of last time (the first time: the file the trial app had open). */
   protected override async reopen(): Promise<void> {
-    await this.scan();
-    // (What was cut off when the app was open last is done first: the tabs are kept with the names from before.)
-    const kept = await this.resumed(this.keptWindow().tabs);
+    // (What was cut off when the app was open last is done first: the tabs are kept with the names from before, and until
+    // they are back nothing is kept over them.)
+    this.reopening = true;
+    let kept: KeptTabs | undefined;
+    try {
+      await this.scan();
+      kept = await this.resumed(this.keptWindow().tabs);
+    } finally { this.reopening = false; }
     const tabs = await restoreTabs(kept, (path) => this.byPath.has(path), (path) => this.files!.exists(path));
     this.panes.clear();
     this.tabs = tabs;
@@ -286,8 +293,11 @@ export class DeskApp extends WebApp {
     } catch { return {}; }
   }
 
+  /** The tabs of last time are not back yet. */
+  private reopening = false;
+
   private keep(): void {
-    if (!this.place) return;
+    if (!this.place || this.reopening) return;
     const kept: Kept = { tabs: this.tabs.kept(), files: this.fileList.kept(), list: this.listOpen, outline: this.outlineOpen };
     try { this.kept.set('desk', JSON.stringify(kept)); } catch { /* full or denied: not kept */ }
   }
@@ -596,28 +606,29 @@ export class DeskApp extends WebApp {
   private fileMenu(on: { path: string; dir: boolean }, picked: string[], at: MouseEvent): void {
     const files = this.files;
     if (!files) return;
+    const now = this.work?.mover.follower() ?? ((p: string) => p); // (a title that was still typed gives its file another name meanwhile)
     const items: MenuItem[] = [];
     const spaces = picked.filter((p) => !this.byPath.get(p)?.dir && opensHere(p) && !isSystem(p));
     if (picked.length > 1) {
       if (spaces.length > 0) {
-        items.push({ title: `Open ${spaces.length} in new tabs`, icon: 'files', onClick: () => void (async () => { for (const p of spaces) await this.openFile(p, undefined, 'new'); })() });
+        items.push({ title: `Open ${spaces.length} in new tabs`, icon: 'files', onClick: () => void (async () => { for (const p of spaces) await this.openFile(now(p), undefined, 'new'); })() });
       }
     } else if (on.dir) {
       items.push(...this.newItems(on.path));
     } else if (spaces.length === 1) {
-      items.push({ title: 'Open', icon: 'file-text', onClick: () => void this.openFile(on.path) });
-      items.push({ title: 'Open in new tab', icon: 'plus', onClick: () => void this.openFile(on.path, undefined, 'new') });
+      items.push({ title: 'Open', icon: 'file-text', onClick: () => void this.openFile(now(on.path)) });
+      items.push({ title: 'Open in new tab', icon: 'plus', onClick: () => void this.openFile(now(on.path), undefined, 'new') });
     } else if (!isSystem(on.path)) {
       items.push({ title: 'Open with default app', icon: 'external-link', onClick: () => void this.openOutside(on.path) });
     }
     const goes = this.work ? picked.filter((p) => !isSystem(p)) : [];
     if (goes.length > 0) {
       if (items.length > 0) items.push({ separator: true });
-      if (picked.length === 1) items.push({ title: 'Rename', icon: 'pencil', hint: 'F2', onClick: () => this.fileList.rename(on.path) });
-      items.push({ title: goes.length === 1 ? 'Move to…' : `Move ${goes.length} to…`, icon: 'folder-input', onClick: () => this.work?.moveTo(goes, [...this.byPath.values()]) });
+      if (picked.length === 1) items.push({ title: 'Rename', icon: 'pencil', hint: 'F2', onClick: () => this.fileList.rename(now(on.path)) });
+      items.push({ title: goes.length === 1 ? 'Move to…' : `Move ${goes.length} to…`, icon: 'folder-input', onClick: () => this.work?.moveTo(goes.map(now), [...this.byPath.values()]) });
     }
     if (picked.length === 1 && files.showInFolder) {
-      items.push({ title: 'Show in folder', icon: 'folder-open', onClick: () => void files.showInFolder!(on.path).catch((e: Error) => this.notice(e.message)) });
+      items.push({ title: 'Show in folder', icon: 'folder-open', onClick: () => void files.showInFolder!(now(on.path)).catch((e: Error) => this.notice(e.message)) });
     }
     if (items.length > 0) showMenu(this.doc, items, at);
   }

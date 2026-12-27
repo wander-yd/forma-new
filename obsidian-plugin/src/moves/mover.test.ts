@@ -8,7 +8,7 @@ import { MapStores } from '../store/registry';
 import { rootTitle } from '../store/rootname';
 import { noteText } from '../note/model';
 import { type RawTopic, detachedOf } from '../xmind';
-import { type Ask, type FoundFile, MANY, Mover, type MoverHost } from './mover';
+import { type Ask, type FoundFile, type Links, MANY, Mover, type MoverHost } from './mover';
 import { type Move, planMove, planRename } from './plan';
 
 const utf = new TextEncoder();
@@ -52,6 +52,10 @@ class App {
   updates: boolean | null = null;
   readonly told: string[] = [];
   readonly heard: Move[] = [];
+  readonly behind: Links[] = [];
+  readonly trouble: string[] = [];
+  /** Done before the folder is read. */
+  reading: () => void = () => {};
   /** What happens elsewhere while the app waits to look again. */
   meanwhile: (ms: number) => void = () => {};
   constructor(readonly disk: Disk, names = false) {
@@ -74,7 +78,7 @@ class App {
     };
     this.stores = new MapStores(files, (_p, m) => this.told.push(m), { rootTitle, now: () => new Date(disk.clock) });
     const host: MoverHost = {
-      all: async () => ({ items: disk.items(), more: false }),
+      all: async () => { this.reading(); return { items: disk.items(), more: false }; },
       read: files.read, readBytes: files.readBytes, exists: files.exists,
       rename: async (a, b) => { await null; disk.rename(a, b); },
       hold: files.exclusive!,
@@ -87,15 +91,21 @@ class App {
       ask: async (q) => { this.asked.push(q); return this.answer; },
       journal: { get: () => disk.kept, set: (t) => { disk.change(); disk.kept = t; } },
       wait: async (ms) => { this.meanwhile(ms); },
-      followed: () => {},
+      followed: (l) => { this.behind.push(l); },
+      waits: (why) => { this.trouble.push(why); },
     };
     this.mover = new Mover(host);
   }
-  move(picked: string[], into: string) { return this.mover.move(planMove(picked, into, this.disk.items(), []).groups); }
+  move(picked: string[], into: string) {
+    const now = this.mover.follower();
+    return this.mover.move((items) => planMove(picked.map(now), now(into), items, []).groups);
+  }
   rename(path: string, name: string) {
-    const g = planRename(path, name, this.disk.items());
-    if (typeof g === 'string') throw new Error(g);
-    return this.mover.move([g]);
+    return this.mover.move((items) => {
+      const g = planRename(path, name, items);
+      if (typeof g === 'string') throw new Error(g);
+      return [g];
+    });
   }
 }
 
@@ -223,7 +233,7 @@ void (async () => {
     const d = vault(), app = new App(d);
     d.stuck.add('Plans/rome.png');
     const m = (f: string): Move => ({ from: `Plans/${f}`, to: `Done/${f}`, dir: false });
-    const done = await app.mover.move([[m('Side.md'), m('rome.png')], [m('Trip.md')]]);
+    const done = await app.mover.move(() => [[m('Side.md'), m('rome.png')], [m('Trip.md')]]);
     assert.deepEqual([done!.moved.map((x) => x.to), done!.left], [['Done/Trip.md'], [{ path: 'Plans/rome.png', why: 'Plans/rome.png: another program has it' }]]);
     assert.ok(d.map.has('Plans/Side.md') && !d.map.has('Done/Side.md'));
     assert.equal(d.say('Home.md'), '[[Trip]] and [r](Trip.md#Day) and [[Rome]]\n');
@@ -299,6 +309,117 @@ void (async () => {
     await app.stores.settled();
     assert.equal(rome.doc.sheets[0].rootTopic.title, 'Italy');
     assert.equal(nodes(d, 'Other.forma')[0].title, 'go [[Italy.forma#^a|there]]');
+  }
+
+  const title = (store: { edit(f: (doc: ReturnType<typeof readMap>) => boolean): unknown }, words: string): void => { store.edit((doc) => { doc.sheets[0].rootTopic.title = words; return true; }); };
+  const there = 'go [[Roma.forma#^a|there]]';
+
+  // ---- a title is typed and the file is moved at once: it moves under its new name
+  {
+    const d = vault(), app = new App(d, true), rome = await app.stores.open('Plans/Rome.forma');
+    const going = app.move(['Plans/Rome.forma'], 'Done');
+    title(rome, 'Roma');
+    assert.deepEqual((await going)!.moved.map((m) => m.to), ['Done/Roma.forma']);
+    await app.mover.idle();
+    assert.equal(nodes(d, 'Other.forma')[0].title, there);
+  }
+
+  // ---- a page gets another name while its folder waits for the answer, or just after it moved: the links know the end of it
+  for (const when of ['asked', 'moved']) {
+    const d = vault(), app = new App(d, true), rome = await app.stores.open('Plans/Rome.forma');
+    app.updates = false; // (so that it is asked)
+    const host = (app.mover as unknown as { host: MoverHost }).host, { ask, moved } = host;
+    if (when === 'asked') host.ask = async (q) => { title(rome, 'Roma'); await app.stores.settled(); return ask(q); };
+    else host.moved = (m) => { moved(m); if (m.dir) { title(rome, 'Roma'); app.stores.flush(); } };
+    host.all = async () => { await app.stores.settled(); return { items: d.items(), more: false }; };
+    d.put('Other.forma', map('other', [node('c', 'go [[Plans/Rome.forma#^a|there]] and [r](Plans/Rome.forma)')]));
+    await app.move(when === 'asked' ? ['Plans/Rome.forma', 'Plans/Trip.md'] : ['Plans'], 'Done');
+    await app.mover.idle();
+    await app.stores.settled();
+    assert.ok(d.map.has(when === 'asked' ? 'Done/Roma.forma' : 'Done/Plans/Roma.forma'), `${when}: ${[...d.map.keys()].join()}`);
+    const links = nodes(d, 'Other.forma')[0].title;
+    if (when === 'moved') assert.equal(links, 'go [[Roma.forma#^a|there]] and [r](Roma.forma)', when);
+    else assert.match(links!, /Rome/, 'the setting is off, so the title moved no links');
+    assert.equal(d.kept, null);
+  }
+
+  // ---- the power is cut while the links follow a new title: the next start does the rest
+  {
+    let cuts = 0;
+    for (let n = 0; ; n++) {
+      const d = vault(), app = new App(d, true), rome = await app.stores.open('Plans/Rome.forma');
+      d.left = n;
+      title(rome, 'Roma');
+      await app.stores.settled();
+      await app.mover.idle();
+      const cut = d.left <= 0;
+      d.left = Infinity;
+      if (d.map.has('Plans/Roma.forma')) {
+        const next = new App(d, true);
+        await next.mover.resume();
+        await next.stores.settled();
+        assert.equal(nodes(d, 'Other.forma')[0].title, there, `cut after ${n}`);
+        assert.match(d.say('Home.md'), /\[\[Roma/);
+        cuts++;
+      } else {
+        await new App(d, true).mover.resume();
+        assert.match(nodes(d, 'Other.forma')[0].title!, /Rome/, 'it did not get the name, so no link has it');
+      }
+      assert.equal(d.kept, null);
+      if (!cut) break;
+    }
+    assert.ok(cuts >= 4, `cut ${cuts} times`);
+  }
+
+  // ---- a note is locked for a moment, and a space for good: looked at again, then named; once
+  {
+    const d = vault(), app = new App(d), host = (app.mover as unknown as { host: MoverHost }).host, { read, readBytes } = host;
+    let first = true;
+    host.read = async (p) => { if (p === 'Home.md' && first) { first = false; throw new Error('locked'); } return read(p); };
+    host.readBytes = async (p) => { if (p === 'Other.forma') throw new Error('locked'); return readBytes(p); };
+    const { answer } = app;
+    const done = await app.move(['Plans/Trip.md', 'Plans/Rome.forma'], 'Done');
+    assert.equal(answer, 'links');
+    assert.deepEqual(done!.failed, ['Other.forma']);
+    assert.match(d.say('Home.md'), /^\[\[Trip\]\]/);
+    assert.deepEqual((await app.move(['Done/Trip.md'], ''))!.failed, [], 'said once');
+  }
+
+  // ---- the folder cannot be read just after the files moved: that is said, and the links follow before the next go
+  {
+    const d = vault(), app = new App(d);
+    let n = 0;
+    app.reading = () => { if (++n === 2) throw new Error('the drive is away'); };
+    const done = await app.move(['Plans/Trip.md', 'Plans/Rome.forma'], 'Done');
+    assert.deepEqual([done!.later, done!.moved.length, app.mover.canUndo], ['the drive is away', 2, true]);
+    assert.match(d.say('Home.md'), /^\[\[Plans/);
+    assert.notEqual(d.kept, null);
+    await app.move(['Plans/Side.md'], '');
+    assert.match(d.say('Home.md'), /^\[\[Trip\]\] and \[r\]\(Trip\.md/);
+    assert.deepEqual([app.behind.length, d.kept], [1, null]);
+  }
+
+  // ---- what Obsidian's own files say of a note without its ending, and links in a card
+  {
+    const d = vault(), app = new App(d);
+    d.put('Card.canvas', JSON.stringify({ nodes: [{ text: 'See [[Plans/Trip]]' }] }));
+    d.put('List.base', 'filters: file.hasLink("Plans/Trip")\n');
+    d.put('In.base', "filters: 'file.inFolder(\"Plans\")'\n");
+    d.put('Not.canvas', JSON.stringify({ nodes: [{ text: 'Plans/Trip was good. [[Rome]]', file: 'Plans/Trip.md.png' }] }));
+    await app.move(['Plans/Trip.md'], 'Done');
+    assert.deepEqual(app.asked[0].others, ['Card.canvas', 'List.base']);
+    await app.move(['Plans'], 'Done');
+    assert.deepEqual(app.asked[1].others, ['In.base', 'List.base', 'Not.canvas'], 'everything that starts with the folder');
+  }
+
+  // ---- a note with a conflict copy beside it: only the link is changed, the copy stays for the person
+  {
+    const d = vault(), app = new App(d), copy = 'Home.sync-conflict-20261201-101010-ABC1234.md';
+    d.put(copy, 'other words\n');
+    await app.move(['Plans/Trip.md'], 'Done');
+    await app.stores.settled();
+    assert.equal(d.say(copy), 'other words\n');
+    assert.equal(d.say('Home.md'), '[[Trip]] and [r](Trip.md#Day) and [[Rome]]\n');
   }
   console.log('moves/mover: ok');
 })().catch((e) => { console.error(e); process.exit(1); });

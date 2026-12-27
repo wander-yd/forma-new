@@ -93,6 +93,8 @@ export class MdFile {
   readonly met: string[] = [];
   /** The conflict copies beside the file were looked for, and none waits to be merged in. */
   private searched = false;
+  /** Only a link in it is changed: no map shows it, so the copies beside it are left for the person. */
+  quiet = false;
   /** The names the file had while a map showed it. */
   readonly names: string[] = [];
   /** How often in a row one could not be merged in. */
@@ -118,7 +120,7 @@ export class MdFile {
       const before = this.text;
       if ((await this.look()) === undefined) this.lookAgain();
       else this.unread = 0;
-      if (typeof this.text === 'string' && !this.searched) await this.search();
+      if (typeof this.text === 'string' && !this.searched && !this.quiet) await this.search();
       if (this.text !== before || (touched && [...this.refused.values()].some((r) => !this.resting(r)))) this.tell(null);
     });
   }
@@ -160,7 +162,7 @@ export class MdFile {
    */
   takeIn(copy: string): Promise<void> {
     return this.queue(async () => {
-      if (this.users.size === 0 || this.options.shown?.(copy)) return;
+      if (this.users.size === 0 || this.quiet || this.options.shown?.(copy)) return;
       const before = this.text;
       const done = await this.mergeIn(copy);
       if (this.text !== before || done) this.tell(null);
@@ -444,6 +446,7 @@ export class MdFiles {
   open(path: string, user: MdUser): MdFile {
     let md = this.byPath.get(path);
     if (!md) this.byPath.set(path, (md = new MdFile(this.files, path, this.options)));
+    md.quiet = false;
     md.users.add(user);
     return md;
   }
@@ -510,7 +513,8 @@ export class MdFiles {
    */
   async change(path: string, change: (text: string) => string, now: () => number): Promise<boolean> {
     const user: MdUser = { mdChanged: () => {}, mdMoved: () => {} };
-    const md = this.open(path, user);
+    const shown = this.byPath.has(path), md = this.open(path, user);
+    md.quiet = !shown;
     try {
       await md.read();
       const { text } = md;

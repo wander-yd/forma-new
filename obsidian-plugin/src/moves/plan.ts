@@ -96,6 +96,9 @@ export function planMove(picked: readonly string[], into: string, items: readonl
   const folders = picked.filter((p) => kinds.get(p) === true);
   const names = new Names(items);
   const groups: Group[] = [], refused: Refused[] = [];
+  const own = into === '' ? undefined : OWN_FOLDERS.find((f) => inFolder(f, into)), theirs = into.split('/').some((part) => part.startsWith('.'));
+  // (From there it could not be moved again, and the page list and the links leave it out.)
+  if (own !== undefined || theirs) return { groups, refused: picked.map((path) => ({ path, why: `the folder "${own ?? into}" is ${own !== undefined ? 'for what Forma itself keeps' : 'of another program'}` })) };
   const going = new Set<string>();
   // (What is in a folder that was picked too goes with it.)
   const asked = [...new Set(picked)].filter((p) => !folders.some((f) => p.startsWith(`${f}/`)));

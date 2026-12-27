@@ -18,6 +18,7 @@ assert.deepEqual(leftWords(done({ left: [{ path: 'a/x.md', why: 'another program
 ]);
 assert.equal(leftWords(done({ unchanged: 2 }), true).length, 1, 'said when nobody was asked');
 assert.deepEqual(leftWords(done({})), []);
+assert.match(leftWords(done({ later: 'the drive is away' })).join(), /links could not be changed yet: the drive is away\./);
 
 assert.equal(askWords({ links: 30, others: [], off: false }).length, 1);
 assert.match(askWords({ links: 2, others: ['.obsidian/bookmarks.json'], off: true }).join(' '), /2 files.*moved.*is off here.*Obsidian's bookmarks name /);

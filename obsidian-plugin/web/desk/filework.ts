@@ -5,8 +5,8 @@
 
 import { inTurn } from '../../src/core/files';
 import type { LinkFormat } from '../../src/moves/links';
-import { type Ask, type Done, Mover } from '../../src/moves/mover';
-import { type Group, type Move, dirOf, mayNotGo, nameOf, nameProblem, planMove, planRename, type Refused } from '../../src/moves/plan';
+import { type Ask, type Done, Mover, type Plan } from '../../src/moves/mover';
+import { type Move, dirOf, mayNotGo, nameOf, nameProblem, planMove, planRename, type Refused } from '../../src/moves/plan';
 import { askWords, doneWords, leftWords, placeName } from '../../src/moves/words';
 import type { PageFile } from '../../src/pagetree';
 import type { KeyValue } from '../../src/space/viewmemory';
@@ -70,6 +70,7 @@ export class FileWork {
       ask: (q) => this.ask(q),
       journal: { get: () => kept.get('moving') || null, set: (text) => kept.set('moving', text ?? '') },
       wait: (ms) => new Promise((ok) => { window.setTimeout(ok, ms); }),
+      waits: (why) => this.say(`Forma: links could not be changed yet: ${why}`, 8000),
       followed: (done) => { const lines = leftWords({ ...done, left: [] }, true); if (lines.length > 0) host.say(lines.join(' '), 8000); },
     });
   }
@@ -87,13 +88,16 @@ export class FileWork {
   /** [paths] go into the folder [into]; whether any did. */
   async move(paths: readonly string[], into: string): Promise<boolean> {
     if (paths.length === 0 || paths.every((p) => dirOf(p) === into)) return false;
+    const now = this.mover.follower(); // (a page whose title was just typed gets another name before it moves)
     this.host.settle();
     let any = false;
     await this.told(async () => {
-      const { items, more } = await this.host.files.walk(true);
-      if (more) throw new Error('There are too many files here to see which links lead to these');
-      const { groups, refused } = planMove(paths, into, items, await this.host.pages());
-      const done = await this.go(groups, refused);
+      let refused: Refused[] = [];
+      const done = await this.go(async (items) => {
+        const plan = planMove(paths.map(now), now(into), items, await this.host.pages());
+        ({ refused } = plan);
+        return plan.groups;
+      }, () => refused);
       any = done !== null && done.moved.length > 0;
       if (any) this.keepTarget(into);
     });
@@ -102,11 +106,19 @@ export class FileWork {
 
   /** The file or folder [path] is called [typed]; words when it cannot be. */
   async rename(path: string, typed: string): Promise<string | null> {
+    const now = this.mover.follower();
     this.host.settle();
+    await this.host.stores().settled();
     const { items } = await this.host.files.walk(true);
-    const group = planRename(path, typed, items);
+    const group = planRename(now(path), typed, items);
     if (typeof group === 'string') return group;
-    if (group.length > 0) void this.told(async () => { await this.go([group], [], true); });
+    if (group.length > 0) void this.told(async () => {
+      await this.go((found) => {
+        const plan = planRename(now(path), typed, found);
+        if (typeof plan === 'string') throw new Error(plan);
+        return plan.length > 0 ? [plan] : [];
+      }, () => [], true);
+    });
     return null;
   }
 
@@ -142,15 +154,15 @@ export class FileWork {
     return moved;
   }
 
-  private async go(groups: readonly Group[], refused: readonly Refused[], renaming = false): Promise<Done | null> {
+  private async go(plan: Plan, refused: () => readonly Refused[], renaming = false): Promise<Done | null> {
     this.renaming = renaming;
     this.made = [];
-    const done = groups.length > 0 ? await this.mover.move(groups) : null;
+    const done = await this.mover.move(plan);
     if (done) {
       const words = doneWords(done);
       if (words) this.say(words, UNDO_SHOWN, this.mover.canUndo ? { label: 'Undo', run: () => void this.undo() } : undefined);
     }
-    this.report(leftWords({ left: [...refused, ...(done?.left ?? [])], failed: done?.failed ?? [], unchanged: 0 }));
+    this.report(leftWords({ left: [...refused(), ...(done?.left ?? [])], failed: done?.failed ?? [], unchanged: 0, later: done?.later }));
     return done;
   }
 
@@ -228,7 +240,7 @@ export class FileWork {
 
   /** Asks for a folder and moves [paths] there; [items]: what the list has. */
   moveTo(paths: readonly string[], items: readonly Item[]): void {
-    const { doc } = this.host;
+    const { doc } = this.host, now = this.mover.follower();
     interface Target { dir: string; make: boolean; recent: boolean }
     const inThem = (dir: string): boolean => paths.some((p) => dir === p || dir.startsWith(`${p}/`));
     const all = ['', ...items.filter((i) => i.dir && !isSystem(i.path) && mayNotGo(i.path, []) === null && !inThem(i.path)).map((i) => i.path).sort((a, b) => a.localeCompare(b))]
@@ -251,7 +263,7 @@ export class FileWork {
         el.appendChild(doc.createElement('div')).textContent = t.make ? `New folder "${t.dir}"` : t.dir === '' ? placeName('').replace(/^t/, 'T') : t.dir;
         if (t.recent) { const hint = el.appendChild(doc.createElement('span')); hint.className = 'fw-hint'; hint.textContent = 'recent'; }
       },
-      onPick: (t) => void (t.make ? this.intoNew(paths, t.dir) : this.move(paths, t.dir)),
+      onPick: (t) => void (t.make ? this.intoNew(paths.map(now), t.dir) : this.move(paths.map(now), now(t.dir))),
     });
   }
 

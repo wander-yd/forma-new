@@ -390,6 +390,55 @@ await part('web app window: files moved', async () => {
   await page.close();
 });
 
+await part('web app window: small slips while moving files', async () => {
+  const page = await open(false);
+  await page.evaluate(async () => { await web.put('Home.forma', web.sample(['H1'])); await web.put('Other.md', 'x'); await web.put('Plans/a.png', [1]); });
+  await page.evaluate((s) => web.startDesk(s, true), standIn);
+  await page.click('.fw-open-btn');
+  const row = (name) => page.locator('.fw-list .fw-row', { hasText: name }).first();
+  const drag = async (from, to) => {
+    const a = await from.boundingBox(), b = await to.boundingBox();
+    await page.mouse.move(a.x + 60, a.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(b.x + 72, b.y + 14, { steps: 4 });
+    await page.mouse.up();
+  };
+  await until(page, () => document.querySelectorAll('.fw-row').length >= 3, null, 'app: the list is there');
+
+  // A click whose hand slipped is no move into itself.
+  await drag(row('Plans'), row('Plans'));
+  await wait(150);
+  same(await page.locator('.fw-ask').count(), 0, 'app: a folder let go over itself is not moved');
+
+  // F2, nothing typed: the next click counts.
+  await row('Other').click({ button: 'right' });
+  await page.click('.fw-menu-item:has-text("Rename")');
+  await until(page, () => document.activeElement?.classList.contains('fw-name'), null, 'app: the name is typed');
+  await row('Home').click();
+  await until(page, () => web.drawn().includes('H1') && !document.querySelector('.fw-name'), null, 'app: the click that leaves the name opens the file');
+
+  // The line that says what is hidden belongs to its folder.
+  await page.click('.fw-display-btn');
+  await page.locator('.fw-display label', { hasText: /picture/i }).click();
+  await page.keyboard.press('Escape');
+  if (await page.locator('.fw-hidden').count() === 0) await row('Plans').click();
+  await page.locator('.fw-hidden').waitFor();
+  await drag(row('Other'), page.locator('.fw-hidden'));
+  await until(page, () => web.exists('Plans/Other.md'), null, 'app: let go over it, the file is in that folder');
+
+  // A title still being typed: the file moves under the name it gives.
+  await row('Home').click();
+  await page.keyboard.press('Control+n');
+  await until(page, () => document.querySelector('.fw-tab.is-front').title === 'Untitled.forma' && [...document.querySelectorAll('.fw-row')].some((r) => r.dataset.path === 'Untitled.forma'), null, 'app: a new page');
+  await page.mouse.dblclick(420, 165);
+  await editorOpen(page);
+  await page.keyboard.type('Holiday');
+  await drag(row('Untitled'), row('Plans'));
+  await until(page, () => document.querySelector('.fw-tab.is-front').title === 'Plans/Holiday.forma', null, 'app: a page whose title is being typed goes with that name');
+  same([await page.locator('.fw-ask').count(), await page.evaluate(() => web.exists('Holiday.forma'))], [0, false], 'app: without a word, and once');
+  await page.close();
+});
+
 await part('web app window: folders, and a move cut off', async () => {
   const page = await open(false);
   await page.evaluate(async () => {

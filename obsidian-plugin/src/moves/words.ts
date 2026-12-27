@@ -25,10 +25,11 @@ export function doneWords(done: Done, back = false): string {
 }
 
 /** What did not go as asked, line by line; none when all did. */
-export function leftWords(done: Pick<Done, 'left' | 'failed' | 'unchanged'>, off = false): string[] {
+export function leftWords(done: Pick<Done, 'left' | 'failed' | 'unchanged' | 'later'>, off = false): string[] {
   return [
     ...done.left.map((l) => `${nameOf(l.path)} stayed where it was: ${l.why}.`),
     ...done.failed.map((p) => `The links in ${nameOf(p)} could not be changed.`),
+    ...(done.later !== undefined ? [`The links could not be changed yet: ${done.later}. Forma does that before the next move, or when it is opened again.`] : []),
     ...(off && done.unchanged > 0 ? [`Links in ${count(done.unchanged, 'file')} still have the old name: Obsidian's setting "Automatically update internal links" is off here.`] : []),
   ];
 }
