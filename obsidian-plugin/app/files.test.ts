@@ -48,7 +48,23 @@ class Rust {
         return null;
       }
       case 'rmdir': return a.path === 'empty';
-      case 'trash': this.files.delete(at); return null;
+      case 'trash': case 'recycle': {
+        if (command === 'recycle' && a.path.endsWith('.md')) return false;
+        const to = `.trash/${a.path.slice(a.path.lastIndexOf('/') + 1)}`;
+        if (!f) return command === 'recycle';
+        this.files.delete(at);
+        if (command === 'recycle') return true;
+        this.files.set(`${a.folder}:${to}`, f);
+        return to;
+      }
+      case 'put_back': case 'copy': {
+        const { kept, from, to } = a as unknown as { kept: string; from: string; to: string };
+        if (this.files.has(`${a.folder}:${to}`)) throw `There is already something at ${to}`;
+        const old = `${a.folder}:${command === 'copy' ? from : kept}`;
+        this.files.set(`${a.folder}:${to}`, this.files.get(old)!);
+        if (command === 'put_back') this.files.delete(old);
+        return null;
+      }
       case 'walk': this.asked.push(`hidden ${(a as unknown as { hidden: boolean }).hidden}`); return { items: [], more: false };
       case 'open_file': case 'show_file': return null;
       case 'lock_take': {
@@ -86,6 +102,16 @@ async function run(): Promise<void> {
     await assert.rejects(files.move('旅行/here.md', '旅行/计划 %.md'), (e) => e instanceof Error && /already/.test(e.message));
     assert.equal(files.rename, undefined);
     assert.deepEqual([await files.removeEmpty('empty'), await files.removeEmpty('旅行')], [true, false]);
+
+    // Deleted, and back; a copy; never over what is there.
+    await files.copy('旅行/here.md', 'copy.md');
+    assert.equal(await files.recycle('旅行/here.md'), false, 'the bin takes none from here');
+    assert.equal(await files.toTrash('旅行/here.md'), '.trash/here.md');
+    assert.equal(await files.exists('旅行/here.md'), false);
+    await assert.rejects(files.putBack('.trash/here.md', 'copy.md'), /already/);
+    await files.putBack('.trash/here.md', '旅行/here.md');
+    assert.deepEqual([await files.read('旅行/here.md'), await files.read('copy.md')], ['h', 'h']);
+    await assert.rejects(files.copy('copy.md', '旅行/here.md'), /already/);
 
     // A picture beside the map is not read until it is asked for; the folder's list is not a look at any file.
     assert.deepEqual((await files.entries('x', (n) => n.endsWith('.md'))).map((e) => e.looked), [true, false, true]);

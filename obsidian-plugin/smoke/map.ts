@@ -1948,7 +1948,7 @@ const map = {
   /** Gives the Nodes with these titles a status, as Status ▸ does. */
   setStatus(titles: string[], status: 'backlog' | 'wip' | 'done'): void { map.select(titles); host.send({ do: 'status', status }); map.select([]); },
   /** Makes a Sprint (this week) and pins the Nodes named by title, as the New Sprint window would. */
-  makeSprint(titles: string[]): void { map.select(titles); host.createSprint({}, host.selectedIds); },
+  makeSprint(titles: string[], days: { start?: string; end?: string } = {}): void { map.select(titles); host.createSprint(days, host.selectedIds); },
   /** Makes the Sprint ahead (far in the future, so it is after this week's), as New Sprint does when one runs. */
   makeNextSprint(): void { host.createSprint({ start: '2099-01-04', end: '2099-01-10' }, []); },
   /** Pins the selection to the current Sprint, as Add to Sprint does. */

@@ -6,7 +6,7 @@
 import { uniqueName } from '../attach/names';
 import { type PageFile, pageWithSubpages, treeOfFolder } from '../pagetree';
 import { COPY_FOLDER, inFolder } from '../search/folder';
-import { conflictOriginal, movedPath } from '../store/saves';
+import { conflictOriginal, isConflictCopy, movedPath } from '../store/saves';
 
 /** One file or folder that gets another path. */
 export interface Move { from: string; to: string; dir: boolean }
@@ -62,6 +62,13 @@ export function mayNotGo(path: string, items: readonly Found[]): string | null {
   return null;
 }
 
+/** Why nothing goes into the folder [into]; null when it may. (From there it could not be moved again, and the page list and the links leave it out.) */
+function notInto(into: string): string | null {
+  const own = into === '' ? undefined : OWN_FOLDERS.find((f) => inFolder(f, into));
+  if (own !== undefined) return `the folder "${own}" is for what Forma itself keeps`;
+  return into.split('/').some((part) => part.startsWith('.')) ? `the folder "${into}" is of another program` : null;
+}
+
 /** The names that are taken in a folder, whatever their case. */
 class Names {
   private readonly taken: Set<string>;
@@ -104,9 +111,8 @@ export function planMove(picked: readonly string[], into: string, items: readonl
   const folders = picked.filter((p) => kinds.get(p) === true);
   const names = new Names(items);
   const groups: Group[] = [], refused: Refused[] = [];
-  const own = into === '' ? undefined : OWN_FOLDERS.find((f) => inFolder(f, into)), theirs = into.split('/').some((part) => part.startsWith('.'));
-  // (From there it could not be moved again, and the page list and the links leave it out.)
-  if (own !== undefined || theirs) return { groups, refused: picked.map((path) => ({ path, why: `the folder "${own ?? into}" is ${own !== undefined ? 'for what Forma itself keeps' : 'of another program'}` })) };
+  const own = notInto(into);
+  if (own !== null) return { groups, refused: picked.map((path) => ({ path, why: own })) };
   const going = new Set<string>();
   // (What is in a folder that was picked too goes with it.)
   const asked = [...new Set(picked)].filter((p) => !folders.some((f) => p.startsWith(`${f}/`)));
@@ -128,6 +134,47 @@ export function planMove(picked: readonly string[], into: string, items: readonl
     }
     for (const m of group) going.add(m.from);
     groups.push(group);
+  }
+  return { groups, refused };
+}
+
+/** One thing that was picked, copied: [files] with where their copies go, the folders made for them, and what is new in the folder they go into (Undo takes that away again). */
+export interface CopyGroup { tops: Found[]; files: Move[]; folders: string[] }
+
+/**
+ * [picked] files and folders are copied into the folder [into], also when they are in it (then under another name). A page
+ * goes with its subpages; of a folder, what other programs keep in it with a dot in front stays behind, and so do conflict copies.
+ */
+export function planCopy(picked: readonly string[], into: string, items: readonly Found[], pages: readonly PageFile[]): { groups: CopyGroup[]; refused: Refused[] } {
+  const by = new Map(items.map((i) => [i.path, i])), names = new Names(items);
+  const groups: CopyGroup[] = [], refused: Refused[] = [], going = new Set<string>();
+  const own = notInto(into);
+  if (own !== null) return { groups, refused: picked.map((path) => ({ path, why: own })) };
+  // (An upper page before its subpages, wherever they stand in the list.)
+  const withKids = (path: string): string[] => (pages.some((f) => f.path === path) ? pageWithSubpages(treeOfFolder([...pages], dirOf(path)), path) : [path]);
+  const asked = [...new Set(picked)].map((path) => ({ path, kids: withKids(path) })).sort((a, b) => b.kids.length - a.kids.length);
+  for (const { path, kids } of asked) {
+    if (going.has(path) || picked.some((f) => by.get(f)?.dir && path.startsWith(`${f}/`))) continue;
+    const item = by.get(path);
+    const why = !item ? 'it is not there any more' : item.dir && (into === path || into.startsWith(`${path}/`)) ? 'a folder cannot go into itself'
+      : !item.dir && isConflictCopy(path) ? 'it is what another device had of a file, and is merged into that' : mayNotGo(path, items);
+    if (why !== null) { refused.push({ path, why }); continue; }
+    if (item!.dir) {
+      const to = names.take(into, nameOf(path));
+      const inside = items.filter((i) => i.path.startsWith(`${path}/`) && !i.path.slice(path.length + 1).split('/').some((p) => p.startsWith('.')) && (i.dir || !isConflictCopy(i.path)));
+      const at = (i: Found): string => to + i.path.slice(path.length);
+      groups.push({ tops: [{ path: to, dir: true }], files: inside.filter((i) => !i.dir).map((i) => ({ from: i.path, to: at(i), dir: false })), folders: [to, ...inside.filter((i) => i.dir).map(at)] });
+      continue;
+    }
+    for (const p of kids.filter((k) => !going.has(k))) {
+      going.add(p);
+      const to = names.take(into, nameOf(p));
+      const file: Move = { from: p, to, dir: false };
+      // (A page and its subpages are copied together, so that the copies know each other.)
+      if (p === path) groups.push({ tops: [], files: [], folders: [] });
+      groups[groups.length - 1].files.push(file);
+      groups[groups.length - 1].tops.push({ path: to, dir: false });
+    }
   }
   return { groups, refused };
 }

@@ -45,7 +45,25 @@ const standIn: Memory = {
 class MovingFiles extends BrowserFiles {
   /** Moves done so far are followed by a crash when it comes to this one. */
   static cutAt = Infinity;
+  /** The computer's recycle bin: what went there, or null when it takes none from here. */
+  static bin: string[] | null = [];
   rename?: ShellFiles['rename'];
+  async recycle(path: string): Promise<boolean> {
+    if (!MovingFiles.bin) return false;
+    await this.toTrash(path);
+    MovingFiles.bin.push(path);
+    return true;
+  }
+  async toTrash(path: string): Promise<string | null> {
+    if (!(await this.exists(path))) return null;
+    const name = path.slice(path.lastIndexOf('/') + 1);
+    for (let n = 0; ; n++) { const to = `.trash/${n ? `${n} ` : ''}${name}`; if (!(await this.exists(to))) { await this.move(path, to); return to; } }
+  }
+  putBack(kept: string, path: string): Promise<void> { return this.move(kept, path); }
+  async copy(from: string, to: string): Promise<void> {
+    if (await this.exists(to)) throw new Error(`There is already something at ${to}`);
+    await api.put(to, await api.get(from) as number[]);
+  }
   async move(from: string, to: string): Promise<void> {
     if (await this.exists(to)) throw new Error(`There is already something at ${to}`);
     if (--MovingFiles.cutAt < 0) await new Promise(() => {}); // (the program was ended)
@@ -183,6 +201,8 @@ const api = {
   },
   /** The app goes, as if it was ended, before the [n]th move from now is done. */
   cutMoves(n: number): void { MovingFiles.cutAt = n; },
+  /** What went to the computer's recycle bin; [takes]: whether it takes any from here. */
+  bin(takes?: boolean): string[] | null { if (takes !== undefined) MovingFiles.bin = takes ? [] : null; return MovingFiles.bin; },
   /** Every map topic title drawn now (of the screen that shows: the app's window has one for each tab). */
   drawn(): string[] { return [...document.querySelectorAll('.fw-screen:not([hidden]) g[data-id]')].map((g) => g.textContent ?? ''); },
   /** Middle of the drawn topic whose text is [title]. */

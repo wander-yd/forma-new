@@ -35,6 +35,12 @@ export interface PageMarksDeps {
 
 /** What a move or a copy of pages does (pagelist.ts pastePlan): the files, the page's place where it lands, the places written there first. */
 export interface PagesMove { files: FileMove[]; along: FileMove[]; top: TreeMark; others: TreeWrite[] }
+/** A copy where the list was not asked for a place ([top] null): the pages keep their own. */
+export type PagesCopy = Omit<PagesMove, 'top' | 'along'> & {
+  along?: FileMove[]; top: TreeMark | null;
+  /** The new id for the copy of the file at [from] (one from newId when left out). */
+  fresh?(from: string): string;
+};
 
 const plainMark = (m: TreeMark): TreeMark => (m.parent ? { parent: m.parent, rank: m.rank } : { rank: m.rank });
 
@@ -152,27 +158,28 @@ export class PageMarks {
    * Copies the pages [m.files] to their new paths (what is typed and not saved yet included), each with a new central
    * Node id, the copied subpages under the copy (copyPage), the first one at the place [m.top]; then the places of the
    * other pages there that it needs. All or none: a copy that cannot be written takes back those made before it, and
-   * nothing is written. What the
+   * nothing is written. [relink]: sets the links of a copy right for its place. What the
    * list shows of the copies; null when nothing was copied (a notice says why).
    */
-  async copy(m: PagesMove): Promise<PageFile[] | null> {
+  async copy(m: PagesCopy, relink?: (doc: XmindDoc, from: string, to: string) => void): Promise<PageFile[] | null> {
     const made = this.d.made;
     if (!made || m.files.length === 0) { this.d.notice('Forma: pages cannot be copied here'); return null; }
-    const docs: { to: string; doc: XmindDoc }[] = [];
+    const docs: { from: string; to: string; doc: XmindDoc }[] = [];
     for (const f of m.files) {
       let store: MapStore;
       try { store = await this.d.stores.open(f.from); } catch { this.d.notice(`Forma: cannot open ${fileLabel(f.from)}; nothing was copied`); return null; }
       try {
         store.settle(null); // what a tab of it is typing counts
-        docs.push({ to: f.to, doc: { sheets: JSON.parse(JSON.stringify(store.fileDoc().sheets)), entries: { ...store.doc.entries } } });
+        docs.push({ from: f.from, to: f.to, doc: { sheets: JSON.parse(JSON.stringify(store.fileDoc().sheets)), entries: { ...store.doc.entries } } });
       } finally {
         this.d.stores.release(store);
       }
     }
-    const fresh = docs.map(() => (this.d.newId ?? newId)());
+    const fresh = docs.map((d) => m.fresh?.(d.from) ?? (this.d.newId ?? newId)());
     const ids = new Map<string, string>();
     docs.forEach((d, i) => { const id = d.doc.sheets[0].rootTopic.id; if (!ids.has(id)) ids.set(id, fresh[i]); });
     docs.forEach((d, i) => copyPage(d.doc, d.to, fresh[i], i === 0 ? m.top : null, (id) => ids.get(id)));
+    if (relink) for (const d of docs) relink(d.doc, d.from, d.to);
     const written: string[] = [];
     for (const d of docs) {
       try {

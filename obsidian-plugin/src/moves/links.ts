@@ -91,7 +91,7 @@ const ADDRESS = /(\]\([ \t]*)(<[^<>\n]+>|(?:[^\s()<>]|\([^\s()]*\))+)/g;
 const CODE = /^([ \t>]*)(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^[ \t>]*\2[`~]*[ \t]*$|(?![\s\S]))|(`+)(?!`)[^\n]*?[^`\n]\3(?!`)/gm;
 const PROPERTIES = /^\uFEFF?---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
 const coded = (c: string): string => `%${c.charCodeAt(0).toString(16).toUpperCase()}`;
-const decoded = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
+export const decoded = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
 
 /**
  * The words that lead to the file they led to before, for a link with the words [name] in a file that was at [old] and is

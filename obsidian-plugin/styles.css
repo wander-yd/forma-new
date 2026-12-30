@@ -804,10 +804,11 @@ body {
 /* A phone: the magnifier sits at the top right, and the name, days and count wrap beside it, so it takes no row of its own. */
 .fsb-phone .fs-titleline:has(.fsb-find) { position: relative; min-height: 34px; align-content: center; padding-right: 46px; }
 .fsb-phone .fsb-find { position: absolute; top: -6px; right: -6px; }
-/* One row on a desktop box: a long name shrinks (an ellipsis) before a button drops to a second row. */
+/* One row on a desktop box: a long name shrinks (an ellipsis), and once nothing is left of it the days do, before a button drops to a second row or leaves the box. */
 .fsb:not(.fsb-phone):not(.fsb-folded) .fs-titleline { flex-wrap: nowrap; gap: 8px 10px; }
-.fsb:not(.fsb-phone):not(.fsb-folded) .fs-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fsb:not(.fsb-phone):not(.fsb-folded) .fs-range, .fsb:not(.fsb-phone):not(.fsb-folded) .fs-tally { flex: none; white-space: nowrap; }
+.fsb:not(.fsb-phone):not(.fsb-folded) .fs-name { flex: 0 1000000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fsb:not(.fsb-phone):not(.fsb-folded) .fs-range { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fsb:not(.fsb-phone):not(.fsb-folded) .fs-tally { flex: none; white-space: nowrap; }
 /* Top bar (SL1, the board's lane style): the name of each row is a bar above it, with an arrow that folds the row away. */
 .fsb-top .fsb-rows-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .fsb-top .fsb-lane-corner { display: none; }

@@ -1,6 +1,6 @@
 # Forma 自己的 app（Windows，之后 Android）
 
-**状态（2026-12-26）：A0（保存）在插件里（PR 550）；A1（Windows 试用版）已合并（第 14 节）；A2（窗口：文件列表、分页、Quick switch、大纲、命令、快捷键，第 15 节）做好了。A3（管理文件，第 16 节）分成五个 PR：A3a（插件跟得上外面的改名）和 A3b（app 里改名、移动）做好了，还有三个。之后的都还没开始。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节），文件列表要能一次选几个、搬走、显示全部文件也是（第 13 节）。
+**状态（2026-12-26）：A0（保存）在插件里（PR 550）；A1（Windows 试用版）已合并（第 14 节）；A2（窗口：文件列表、分页、Quick switch、大纲、命令、快捷键，第 15 节）做好了。A3（管理文件，第 16 节）分成五个 PR：A3a（插件跟得上外面的改名）、A3b（app 里改名、移动）和 A3c（删除、Copy to…）做好了，还有两个。之后的都还没开始。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节），文件列表要能一次选几个、搬走、显示全部文件也是（第 13 节）。
 
 > 仓库里的这份是正本。相关：[architecture.md](../architecture.md)、[web-shell.md](web-shell.md)（网页版，app 从它长出来）、[file-sync.md](file-sync.md)、[research/architecture-routes.md](../research/architecture-routes.md)（12-16 的路线比较）。读的代码：`main` 265a734（0.5.75）。图里的 space 是真的 Forma 画面（网页版），外面的窗口、列表、笔记页、表格和手机页是画的，文件是编的。
 
@@ -501,6 +501,35 @@ Andrew 把它提到一起编辑前面做。它是网页版的画面，装进一�
 **先问的三种**：超过 20 个文件要改链接；Obsidian 的 Automatically update internal links 关着；书签、Canvas、Base 里写着这些文件的位置（不改，说出是哪几个）。改标题不问，那个设置关着就不改链接，说一声有几个文件还写着旧名字。
 
 **没有做**：Obsidian 里登记的分享记录和 master map 在 app 里还没有（A4、A5）；画面里没有手机的选法（B2）。
+
+### A3c：删除、撤销、Copy to…
+
+| 在哪里 | 做什么 |
+|---|---|
+| `src/moves/bin.ts` | 哪些会删、里面有几个文件、几个是列表里藏着的；子页升一层；放回去 |
+| `src/moves/copier.ts`（`plan.ts` 的 `planCopy`） | 复制到哪里、叫什么名字，复制出来的那份链接要写成什么 |
+| `web/desk/filework.ts` | 问的话、Undo、Copy to… 的选文件夹 |
+| `app/files/src/bin.rs`、`folder.rs` | Windows 的回收站；`.trash`；放回去；复制。都不会盖掉别的文件 |
+
+**怎么用。** 选几个，按 Delete 或右键 Delete。只问一次：几个文件、几个文件夹，文件夹里有几个、其中几个在列表里是藏着的，几个子页会留下。只选一个文件、Obsidian 的 Confirm file deletion 又关着，就不问；文件夹一定问。Copy to… 和 Move to… 是同一个选文件夹的框，也可以复制到自己那个文件夹（名字加 “ 1”）。
+
+**去哪里**，照 Obsidian 的 Deleted files 设置：
+
+| 设置 | app 里 | Undo |
+|---|---|---|
+| System trash（没有设置时也是） | 电脑的回收站。那里不收的（网络盘、太大、关掉了回收站）进 `.trash`，会说一声 | 进了回收站的不能，在电脑的回收站里还原；进 `.trash` 的可以 |
+| Obsidian trash | `.trash` | 可以 |
+| Permanently delete | 也是 `.trash`：app 不直接抹掉文件 | 可以 |
+
+**不会丢东西的几条**
+
+- 正在打的字先存好才删，所以放回来的那份有刚打的字。删了以后分页关掉，慢一步的保存不会把旧文件再写出来。
+- 问过了还要一个一个来：别的程序占着的留在原地，说出是哪几个，别的照删。
+- Undo 不盖掉后来出现的同名文件：那一个留在 `.trash`，说出来。
+- 复制之后的 Undo 把复制出来的放进 `.trash`（可能已经在里面写了字），原来的不动。
+- 复制出来的图有新的编号。它里面的链接照旧指到原来指的地方；那个文件也一起复制了，就指到复制的那一份。
+
+**没有做**：复制到一半断电不会接着做，已经复制好的留着。Undo 只管最后一次。
 
 ## 来源
 

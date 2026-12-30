@@ -5,7 +5,7 @@
 
 import { setIcon } from '../icons';
 import { movedPath } from '../../src/store/saves';
-import { byFolder, dirOf, isSystem, type Item, kindsIn, nameOf, NOTHING, pressed, type Row, rowsOf, type Selection, stepped, stillThere, wholeFolder } from './tree';
+import { byFolder, dirOf, isSystem, type Item, kindOf, kindsIn, nameOf, NOTHING, pressed, type Row, rowsOf, type Selection, stepped, stillThere, wholeFolder } from './tree';
 
 export interface FileListHost {
   /** A file was picked: [how] says in which tab. */
@@ -28,6 +28,7 @@ export interface FileListHost {
   rename(path: string, typed: string): Promise<string | null>;
   /** [paths] go into the folder [into] ('' the top). */
   move(paths: string[], into: string): void;
+  remove(paths: string[]): void;
   undo(): void;
   say(message: string): void;
 }
@@ -127,6 +128,9 @@ export class FileList {
   kept(): KeptList {
     return { open: [...this.open], hidden: [...this.hidden], system: this.system };
   }
+
+  /** Is the kind of the file [path] shown (Display)? */
+  shows(path: string): boolean { return !this.hidden.has(kindOf(nameOf(path)).key); }
 
   setItems(items: Item[] | null | undefined, more = false): void {
     this.items = items;
@@ -242,7 +246,7 @@ export class FileList {
       if (this.dragged) return;
       const keys = { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey };
       this.sel = pressed(this.sel, this.rows, r.path, keys);
-      // Where words were being typed on a map, the map took the keys back as that ended, and Ctrl+X would be for a Node.
+      // Where words were being typed on a map, the map took the keys back as that ended, and Ctrl+X and Delete would be for a Node.
       if (keys.ctrl || keys.shift || folder) this.list.focus({ preventScroll: true });
       if (keys.ctrl || keys.shift) { this.draw(); return; }
       if (folder) { this.toggle(r.path); return; }
@@ -277,6 +281,7 @@ export class FileList {
       else if (dirOf(at.path) !== '') { this.sel = pressed(this.sel, this.rows, dirOf(at.path), {}); this.draw(); this.showCursor(); }
     } else if (e.key === 'Enter' && at) { if (at.kind === 'folder') this.toggle(at.path); else this.host.open(at.path, ctrl ? 'new' : 'here'); }
     else if (e.key === 'F2' && at) this.rename(at.path);
+    else if (e.key === 'Delete' && !e.repeat && this.host.canMove && this.picked().length > 0) this.host.remove(this.picked().filter((p) => !isSystem(p)));
     else if (letter === 'x' && this.sel.picked.size > 0) { this.cut = new Set(this.picked()); this.draw(); }
     else if (letter === 'v' && this.cut.size > 0) this.paste();
     else if (letter === 'z' && !e.repeat) this.host.undo();
@@ -308,6 +313,9 @@ export class FileList {
   private lineOf(path: string): HTMLElement | null {
     return this.list.querySelector<HTMLElement>(`.fw-row[data-path="${CSS.escape(path)}"]`);
   }
+
+  /** The keys are the list's: Ctrl+Z after something done from its menu is for the files, not for a Node. */
+  takeKeys(): void { this.list.focus({ preventScroll: true }); }
 
   /** The name of [path] is typed in its line, also when that line is still to come. */
   rename(path: string): void {

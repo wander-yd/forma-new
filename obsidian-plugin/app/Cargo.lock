@@ -1020,6 +1020,8 @@ dependencies = [
  "tempfile",
  "unicode-normalization",
  "uuid",
+ "windows",
+ "windows-core",
  "windows-sys 0.61.2",
 ]
 

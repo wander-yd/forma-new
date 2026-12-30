@@ -137,8 +137,23 @@ async fn rmdir(app: State<'_, App>, folder: String, path: String) -> Answer<bool
 }
 
 #[tauri::command]
-async fn trash(app: State<'_, App>, folder: String, path: String) -> Answer<()> {
+async fn trash(app: State<'_, App>, folder: String, path: String) -> Answer<Option<String>> {
     with(&app, &folder, move |o| o.folder.trash(&path)).await
+}
+
+#[tauri::command]
+async fn recycle(app: State<'_, App>, folder: String, path: String) -> Answer<bool> {
+    with(&app, &folder, move |o| o.folder.recycle(&path)).await
+}
+
+#[tauri::command]
+async fn put_back(app: State<'_, App>, folder: String, kept: String, to: String) -> Answer<()> {
+    with(&app, &folder, move |o| o.folder.put_back(&kept, &to)).await
+}
+
+#[tauri::command]
+async fn copy(app: State<'_, App>, folder: String, from: String, to: String) -> Answer<()> {
+    with(&app, &folder, move |o| o.folder.copy(&from, &to)).await
 }
 
 #[tauri::command]
@@ -280,7 +295,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(App { started, open: Mutex::default(), watcher: Mutex::default(), closing: AtomicBool::new(false) })
-        .invoke_handler(tauri::generate_handler![walk, open_file, show_file, entries, exists, stat, read, write, mkdir, rename, rmdir, trash, lock_take, lock_leave, folder_saved, folder_pick, since_start, close])
+        .invoke_handler(tauri::generate_handler![walk, open_file, show_file, entries, exists, stat, read, write, mkdir, rename, rmdir, trash, recycle, put_back, copy, lock_take, lock_leave, folder_saved, folder_pick, since_start, close])
         .setup(|app| {
             let (new_window, navigation) = (app.handle().clone(), app.handle().clone());
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

@@ -31,7 +31,11 @@ export class AppFiles implements ShellFiles {
   stat(path: string): Promise<Stat | null> { return this.ask('stat', { path }); }
   async modified(path: string): Promise<number | null> { return (await this.stat(path))?.mtime ?? null; }
   mkdir(path: string): Promise<void> { return this.ask('mkdir', { path }); }
-  trash(path: string): Promise<void> { return this.ask('trash', { path }); }
+  async trash(path: string): Promise<void> { await this.toTrash(path); }
+  toTrash(path: string): Promise<string | null> { return this.ask('trash', { path }); }
+  recycle(path: string): Promise<boolean> { return this.ask('recycle', { path }); }
+  putBack(kept: string, path: string): Promise<void> { return this.ask('put_back', { kept, to: path }); }
+  copy(from: string, to: string): Promise<void> { return this.ask('copy', { from, to }); }
   move(from: string, to: string): Promise<void> { return this.ask('rename', { from, to }); }
   removeEmpty(path: string): Promise<boolean> { return this.ask('rmdir', { path }); }
   /** Given by the window (web/desk/filework.ts): the links follow. */

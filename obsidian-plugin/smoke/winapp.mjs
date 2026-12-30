@@ -258,6 +258,58 @@ try {
     await folderLine('旅行').click();
   });
 
+  // Files copied, deleted and taken back on the real disk (A3c), and the computer's own recycle bin.
+  await part('files copied and deleted', async () => {
+    const says = (n) => fs.readFile(at(n), 'utf8').catch(() => ''), there = (n) => existsSync(at(n));
+    const menu = async (name, item) => { await line(name).click({ button: 'right' }); await page.locator('.fw-menu-item', { hasText: item }).click(); };
+    const said = (words) => until(() => page.evaluate((w) => [...document.querySelectorAll('.fw-toast.is-shown')].some((t) => t.textContent.includes(w)), words), `it says "${words}"`);
+    const binned = () => run('powershell', ['-NoProfile', '-Command', "[Console]::OutputEncoding = [Text.Encoding]::UTF8; (New-Object -ComObject Shell.Application).Namespace(10).Items() | ForEach-Object { $_.Name }"], { encoding: 'utf8' }).then((r) => r.stdout);
+    await fs.writeFile(at('回收 me.md'), 'bin');
+    await until(() => line('回收 me').count(), 'the note is in the list');
+    await menu('回收 me', 'Copy to');
+    await page.keyboard.type('旅行');
+    await page.keyboard.press('Enter');
+    await until(async () => (await says('旅行/回收 me.md')) === 'bin' && there('回收 me.md'), 'a copy is in the other folder');
+    await page.locator('.fw-toast button').click();
+    await until(() => !there('旅行/回收 me.md') && there('回收 me.md') && there('.trash/回收 me.md'), 'Undo puts the copy in .trash');
+    // As Obsidian has it from the start: the computer's recycle bin, asked first.
+    await menu('回收 me', 'Delete');
+    await until(() => page.evaluate(() => /recycle bin of this computer/.test(document.querySelector('.fw-ask')?.textContent ?? '')), 'it asks, and says where it goes');
+    await page.locator('.fw-ask button', { hasText: 'Delete' }).click();
+    await until(() => !there('回收 me.md'), 'the file went');
+    await said('Deleted 回收 me.md');
+    const bin = await binned();
+    ok(/回收 me/.test(bin), `it is in the computer's recycle bin: ${bin.split(/\r?\n/).filter(Boolean).slice(0, 8).join(', ')}`);
+    // To .trash: an open space with what was just typed, and back.
+    await fs.mkdir(at('.obsidian'));
+    await fs.writeFile(at('.obsidian/app.json'), '{"trashOption":"local","promptDelete":false}');
+    await line('Home').click();
+    await until(async () => (await drawn()).includes('A'), 'a space is open');
+    await child_('A', 'Before it went');
+    await line('Home').click({ button: 'right' });
+    await page.locator('.fw-menu-item', { hasText: 'Delete' }).click();
+    await until(() => !there('Home.forma') && there('.trash/Home.forma'), 'an open space goes to .trash');
+    await until(async () => !(await tabs()).some((t) => t.startsWith('Home')), 'its tab is closed');
+    await picture('deleted');
+    await wait(1500);
+    ok(!there('Home.forma'), 'a late save does not make it again');
+    await page.locator('.fw-toast button').click();
+    await until(async () => titles(await file('Home.forma')).includes('Before it went'), 'Undo brings it back, with what was being typed');
+    // A folder that another program has a file of open: nothing of it goes.
+    const held = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${at('旅行/Trip.forma')}', 'Open', 'Read', 'None'); 'held'; Start-Sleep 60`]);
+    await new Promise((r) => { held.stdout.once('data', r); });
+    await page.locator('.fw-row.fw-folder', { hasText: '旅行' }).first().click({ button: 'right' });
+    await page.locator('.fw-menu-item', { hasText: 'Delete' }).click();
+    await page.locator('.fw-ask button', { hasText: 'Delete' }).click();
+    await until(() => page.evaluate(() => /旅行 was not deleted/.test(document.querySelector('.fw-ask')?.textContent ?? '')), 'a folder with a file held open stays, and that is said');
+    await page.keyboard.press('Escape');
+    held.kill();
+    ok(there('旅行/Trip.forma'), 'with everything in it');
+    await until(async () => (await fs.readdir(locks)).length === 0, 'no lock is left');
+    await fs.rm(at('.obsidian'), { recursive: true });
+    await fs.rm(at('.trash'), { recursive: true });
+  });
+
   await part('what the page cannot do', async () => {
     const said = await page.evaluate(async () => {
       const t = window.__TAURI__.core, out = {};
