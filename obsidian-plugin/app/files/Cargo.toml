@@ -10,9 +10,16 @@ serde = { version = "1", features = ["derive"] }
 sha2 = "0.10"
 unicode-normalization = "0.1"
 uuid = { version = "1", features = ["v4"] }
+url = "2"
+
+# Asks a web page for its title (files/src/web.rs). On Windows with the system's own encryption and certificates; elsewhere
+# (only the tests run there) without any.
+[target.'cfg(not(windows))'.dependencies]
+ureq = { version = "3.6", default-features = false, features = ["gzip"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+ureq = { version = "3.6", default-features = false, features = ["gzip", "native-tls-no-default"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_DataExchange", "Win32_System_Memory"] }
 # The recycle bin is only had through an object of Windows (files/src/bin.rs); this is the version Tauri has already.
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
 windows-core = "0.62"

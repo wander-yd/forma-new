@@ -179,6 +179,26 @@ export function planCopy(picked: readonly string[], into: string, items: readonl
   return { groups, refused };
 }
 
+/** What is dropped on the list from elsewhere on the computer ([dropped]: paths from the folder it was dragged out of) goes into the folder [into], as a copy does. */
+export function planBring(dropped: readonly Found[], into: string, items: readonly Found[]): { groups: CopyGroup[]; refused: Refused[] } {
+  const groups: CopyGroup[] = [], refused: Refused[] = [], names = new Names(items);
+  const tops = dropped.filter((d) => !d.path.includes('/')), own = notInto(into);
+  if (own !== null) return { groups, refused: tops.map(({ path }) => ({ path, why: own })) };
+  const why = (path: string): string | null => {
+    const name = nameOf(path);
+    return COMING.test(name) ? 'it is being synced now' : name.startsWith('.') ? 'it belongs to another program' : isConflictCopy(path) ? 'it is what another device had of a file' : null;
+  };
+  for (const { path, dir } of tops) {
+    const theirs = dir && into === '' && OWN_FOLDERS.some((f) => f.toLowerCase() === path.toLowerCase());
+    const no = theirs ? 'in a folder of that name at the top, Forma keeps its own files' : dir && !path.startsWith('.') ? null : why(path);
+    if (no !== null) { refused.push({ path, why: no }); continue; }
+    const to = names.take(into, path), at = (p: string): string => to + p.slice(path.length);
+    const inside = dir ? dropped.filter((d) => d.path.startsWith(`${path}/`) && !d.path.split('/').some((p) => p.startsWith('.')) && (d.dir || why(d.path) === null)) : [{ path, dir }];
+    groups.push({ tops: [{ path: to, dir }], files: inside.filter((d) => !d.dir).map((d) => ({ from: d.path, to: at(d.path), dir: false })), folders: [...(dir ? [to] : []), ...inside.filter((d) => d.dir).map((d) => at(d.path))] });
+  }
+  return { groups, refused };
+}
+
 /** Characters no file name has on Windows, or that a link to it could not have. */
 const NOT_IN_NAMES = /[\\/:*?"<>|#^[\]\u0000-\u001f]/;
 const DEVICE = /^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i;

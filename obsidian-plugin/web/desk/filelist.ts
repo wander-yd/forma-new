@@ -5,6 +5,7 @@
 
 import { setIcon } from '../icons';
 import { movedPath } from '../../src/store/saves';
+import { type DropEntry, hasFiles, takeDropped } from './dropped';
 import { byFolder, dirOf, isSystem, type Item, kindOf, kindsIn, nameOf, NOTHING, pressed, type Row, rowsOf, type Selection, stepped, stillThere, wholeFolder } from './tree';
 
 export interface FileListHost {
@@ -29,6 +30,8 @@ export interface FileListHost {
   /** [paths] go into the folder [into] ('' the top). */
   move(paths: string[], into: string): void;
   remove(paths: string[]): void;
+  /** What another program had was dropped, for the folder [into]. */
+  bring(entries: DropEntry[], into: string): void;
   undo(): void;
   say(message: string): void;
 }
@@ -89,6 +92,7 @@ export class FileList {
     list.addEventListener('keydown', (e) => this.key(e));
     list.addEventListener('mousedown', (e) => { if (e.button === 0) this.down(); }, true);
     list.addEventListener('click', () => { this.pressing = false; }, true);
+    this.takesDrops();
   }
 
   private button(cls: string, icon: string, label: string, run: (e: MouseEvent) => void): HTMLButtonElement {
@@ -392,11 +396,71 @@ export class FileList {
     win.addEventListener('blur', up);
   };
 
+  /** The mouse is over the list with something to go in: the folder under it (null: none), what is near the edges scrolls, and a closed folder it rests on opens. */
+  private hover(e: MouseEvent, scrolls: { by: number }): string | null {
+    const { doc } = this, win = doc.defaultView ?? window;
+    const box = this.list.getBoundingClientRect(), over = doc.elementFromPoint(e.clientX, e.clientY);
+    scrolls.by = e.clientY < box.top + 24 ? -8 : e.clientY > box.bottom - 24 ? 8 : 0;
+    const line = over?.closest<HTMLElement>('.fw-row'), folder = line?.classList.contains('fw-folder') ? line.dataset.path! : null;
+    if (folder !== this.under) {
+      this.under = folder;
+      win.clearTimeout(this.rest);
+      if (folder !== null && !this.open.has(folder)) this.rest = win.setTimeout(() => { this.open.add(folder); this.draw(); this.host.keep(); }, 700);
+    }
+    return !over || !this.list.contains(over) ? null
+      : folder ?? (line?.dataset.path !== undefined ? dirOf(line.dataset.path) : over.closest<HTMLElement>('.fw-hidden')?.dataset.into ?? '');
+  }
+
+  /** The folder the mouse rests on while something is dragged, and the wait until it opens. */
+  private under: string | null = null;
+  private rest = 0;
+  private hoverEnds(): void {
+    (this.doc.defaultView ?? window).clearTimeout(this.rest);
+    this.under = null;
+  }
+
+  /** Files from another program are dropped on the folder under the mouse. */
+  private takesDrops(): void {
+    const { list } = this, win = this.doc.defaultView ?? window, scrolls = { by: 0 };
+    let scroll = 0;
+    const end = (): void => {
+      if (!scroll) return;
+      win.clearInterval(scroll);
+      scroll = 0;
+      this.hoverEnds();
+      this.drag = null;
+      this.showDrop();
+    };
+    const over = (e: DragEvent): void => {
+      if (!hasFiles(e.dataTransfer) || !this.host.canMove || !this.items || this.naming !== null) return;
+      e.preventDefault();
+      e.dataTransfer!.dropEffect = 'copy';
+      scroll ||= win.setInterval(() => { list.scrollTop += scrolls.by; }, 30);
+      this.drag = { paths: [], into: this.hover(e, scrolls) };
+      this.showDrop();
+    };
+    list.addEventListener('dragenter', over);
+    list.addEventListener('dragover', over);
+    list.addEventListener('dragleave', (e) => { if (!list.contains(e.relatedTarget as Node | null)) end(); });
+    // (A line that was drawn anew under the mouse does not tell that the mouse left it.)
+    for (const type of ['dragenter', 'dragover'] as const) this.doc.addEventListener(type, (e) => { if (!list.contains(e.target as Node)) end(); }, true);
+    list.addEventListener('drop', (e) => {
+      if (!scroll) return;
+      e.preventDefault();
+      const into = this.hover(e, scrolls), entries = takeDropped(e.dataTransfer!);
+      end();
+      if (into === null || entries.length === 0) return;
+      list.focus({ preventScroll: true }); // (Ctrl+Z is for the files)
+      this.host.bring(entries, into);
+    });
+  }
+
   /** The mouse went down on the line [on]: moved with it, the line (with the others selected, if it is one of them) is dragged. */
   private press(on: Row, down: MouseEvent): void {
     if (!this.host.canMove || this.naming !== null) return;
     const { doc } = this, win = doc.defaultView ?? window;
-    let ghost: HTMLElement | null = null, scroll = 0, by = 0, rest = 0, under: string | null = null;
+    const scrolls = { by: 0 };
+    let ghost: HTMLElement | null = null, scroll = 0;
     const move = (e: MouseEvent): void => {
       if (!ghost) {
         if (Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5) return;
@@ -407,23 +471,13 @@ export class FileList {
         ghost.textContent = paths.length === 1 ? nameOf(paths[0]) : `${paths.length} selected`;
         this.drag = { paths, into: null };
         this.draw();
-        scroll = win.setInterval(() => { this.list.scrollTop += by; }, 30);
+        scroll = win.setInterval(() => { this.list.scrollTop += scrolls.by; }, 30);
       }
       ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 8}px)`;
-      const box = this.list.getBoundingClientRect(), over = doc.elementFromPoint(e.clientX, e.clientY);
-      by = e.clientY < box.top + 24 ? -8 : e.clientY > box.bottom - 24 ? 8 : 0;
-      const line = over?.closest<HTMLElement>('.fw-row'), folder = line?.classList.contains('fw-folder') ? line.dataset.path! : null;
-      const at = !over || !this.list.contains(over) ? null
-        : folder ?? (line?.dataset.path !== undefined ? dirOf(line.dataset.path) : over.closest<HTMLElement>('.fw-hidden')?.dataset.into ?? '');
+      const at = this.hover(e, scrolls);
       // (Let go over itself, or in itself: a hand that slipped while it pressed.)
       this.drag!.into = at !== null && this.drag!.paths.some((p) => movedPath(at, p, p) !== null) ? null : at;
       this.showDrop();
-      // Resting on a folder that is closed opens it.
-      if (folder !== under) {
-        under = folder;
-        win.clearTimeout(rest);
-        if (folder !== null && !this.open.has(folder)) rest = win.setTimeout(() => { this.open.add(folder); this.draw(); this.host.keep(); }, 700);
-      }
     };
     const end = (drop: boolean): void => {
       doc.removeEventListener('mousemove', move, true);
@@ -431,7 +485,7 @@ export class FileList {
       doc.removeEventListener('keydown', key, true);
       win.removeEventListener('blur', off);
       win.clearInterval(scroll);
-      win.clearTimeout(rest);
+      this.hoverEnds();
       if (!ghost) return;
       ghost.remove();
       const { paths, into } = this.drag!;

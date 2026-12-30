@@ -310,6 +310,53 @@ try {
     await fs.rm(at('.trash'), { recursive: true });
   });
 
+  // Files dropped from elsewhere on the disk, the computer's own clipboard, a web page's title, a picture back from .trash (A3d).
+  await part('files from outside', async () => {
+    const says = (n) => fs.readFile(at(n), 'utf8').catch(() => ''), there = (n) => existsSync(at(n));
+    const said = (words) => until(() => page.evaluate((w) => [...document.querySelectorAll('.fw-toast.is-shown')].some((t) => t.textContent.includes(w)), words), `it says "${words}"`);
+    const powershell = (c) => run('powershell', ['-NoProfile', '-STA', '-Command', `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${c}`], { encoding: 'utf8' }).then((r) => r.stdout.trim());
+    const out = path.join(top, 'Elsewhere');
+    await fs.mkdir(path.join(out, 'Photos 相片'), { recursive: true });
+    await fs.writeFile(path.join(out, 'Photos 相片/a.txt'), 'a');
+    await fs.writeFile(path.join(out, 'Trip.forma'), await fs.readFile(at('旅行/Trip.forma')));
+    const b = await page.locator('.fw-row.fw-folder', { hasText: '旅行' }).first().boundingBox();
+    const cdp = await page.context().newCDPSession(page);
+    for (const type of ['dragEnter', 'dragOver', 'drop']) await cdp.send('Input.dispatchDragEvent', { type, x: b.x + b.width / 2, y: b.y + b.height / 2, data: { items: [], files: ['Photos 相片', 'Trip.forma'].map((n) => path.join(out, n)), dragOperationsMask: 1 } });
+    await until(async () => (await says('旅行/Photos 相片/a.txt')) === 'a' && there('旅行/Trip 1.forma'), 'what was dropped is on the disk, over nothing');
+    await said('to 旅行');
+    ok(titles(await file('旅行/Trip 1.forma')).includes('T1'), 'the space that was dropped reads');
+    await page.locator('.fw-toast button').click();
+    await until(() => !there('旅行/Photos 相片') && !there('旅行/Trip 1.forma') && there('旅行/Trip.forma'), 'Undo takes only the copies away');
+
+    // Copy file: another program can paste it.
+    await line('text').click({ button: 'right' });
+    await page.locator('.fw-menu-item', { hasText: /^Copy file$/ }).click();
+    await said('Copied text.pdf');
+    const clip = await powershell('(Get-Clipboard -Format FileDropList).FullName');
+    // (The clipboard has the whole path; the one of the test's folder can be short, with ~1 in it.)
+    ok(clip !== '' && (await fs.realpath(clip)) === (await fs.realpath(at('text.pdf'))), `the file is on the computer's clipboard: ${clip}`);
+
+    // A web address, pasted: its page is asked for its title (over the computer's own certificates).
+    await line('Home').click();
+    await until(async () => (await drawn()).includes('A'), 'a space is open');
+    await powershell("Set-Clipboard 'https://example.com'");
+    await child_('A', 'see ');
+    await page.keyboard.press('Control+v');
+    await until(() => page.evaluate(() => document.activeElement?.textContent.includes('Example Domain')), 'a pasted address shows its title', 20_000);
+    await page.keyboard.press('Enter');
+    await until(async () => titles(await file('Home.forma')).some((t) => t.includes('[Example Domain](https://example.com)')), 'and is saved so');
+
+    // A picture that a space shows, put in .trash by another program: said, and back.
+    await fs.mkdir(at('.trash'), { recursive: true });
+    await fs.rename(at('text.pdf'), at('.trash/text.pdf'));
+    await said('text.pdf was deleted, but');
+    await page.locator('.fw-toast button', { hasText: 'Put back' }).click();
+    await until(() => there('text.pdf'), 'what another program deleted is back');
+    await picture('from-outside');
+    await until(async () => (await fs.readdir(locks)).length === 0, 'no lock is left');
+    await fs.rm(at('.trash'), { recursive: true });
+  });
+
   await part('what the page cannot do', async () => {
     const said = await page.evaluate(async () => {
       const t = window.__TAURI__.core, out = {};
@@ -319,6 +366,7 @@ try {
       out.id = id ?? `none in ${Object.keys(localStorage)}`;
       await ask('a file it may write', () => write('page.txt'));
       await ask('opening a program', () => t.invoke('open_file', { folder: id, path: 'bad.exe' }));
+      await ask('a web page on this computer', () => t.invoke('web_page', { url: 'http://127.0.0.1:9333/json', head: false }));
       await ask('showing a file above', () => t.invoke('show_file', { folder: id, path: '../secret.txt' }));
       await ask('a file above', () => t.invoke('read', { folder: id, path: '../secret.txt' }));
       await ask('a file by its drive', () => t.invoke('read', { folder: id, path: 'C:/Windows/win.ini' }));

@@ -385,6 +385,19 @@ impl Folder {
         if !fs::metadata(&old).map_err(|e| told(from, e))?.is_file() {
             return Err(format!("{from} is not a file"));
         }
+        self.make(to, |part| busy(|| {
+            let _ = fs::remove_file(part); // (what a try before this one left)
+            whole(&old, part)
+        })).map(|_| ())
+    }
+
+    /// A file at `path` that was not there, with `data` in it, whole or not at all; its folder is made. Never over anything.
+    pub fn write_new(&self, path: &str, data: &[u8]) -> Result<Stat> {
+        self.make(path, |part| put(part, data))
+    }
+
+    /// A new file at `to`: `fill` writes it beside its place, under a name of its own, and then it gets there.
+    fn make(&self, to: &str, fill: impl FnOnce(&Path) -> std::io::Result<()>) -> Result<Stat> {
         if let Some((up, _)) = to.rsplit_once('/') {
             self.mkdir(up)?;
         }
@@ -393,14 +406,11 @@ impl Folder {
             return Err(format!("There is already something at {to}"));
         }
         let part = new.with_file_name(format!("{TEMP}{}.tmp", uuid::Uuid::new_v4()));
-        let done = busy(|| {
-            let _ = fs::remove_file(&part); // (what a try before this one left)
-            whole(&old, &part)
-        }).and_then(|()| busy(|| move_to(&part, &new)));
+        let done = fill(&part).and_then(|()| busy(|| move_to(&part, &new)));
         if done.is_err() {
             let _ = fs::remove_file(&part);
         }
-        done.map_err(|e| told(to, e))
+        done.and_then(|()| fs::metadata(&new)).map(|m| stat_of(&m)).map_err(|e| told(to, e))
     }
 
     /// Where `path` is on the disk. An error when it is no plain path from the top, or leads out of the folder over a link.

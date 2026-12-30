@@ -104,11 +104,12 @@ async fn read(app: State<'_, App>, folder: String, path: String) -> Answer<Respo
     with(&app, &folder, move |o| o.folder.read(&path)).await.map(Response::new)
 }
 
-/// The bytes are the whole body; the folder's id and the path (percent-encoded) are headers.
+/// The bytes are the whole body; the folder's id and the path (percent-encoded) are headers, and `new` for a file that must not be there yet.
 #[tauri::command]
 async fn write(app: State<'_, App>, request: Request<'_>) -> Answer<Stat> {
     let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
     let path = percent_encoding::percent_decode_str(&header("path")).decode_utf8().map_err(|e| e.to_string())?.into_owned();
+    let new = header("new") == "1";
     // Only bytes: anything else would be a mistake in the page, and must not become a file. When the quick way from the page
     // to here failed once, Tauri goes on by a slower one, which brings the bytes as a list of numbers.
     let data = match request.body() {
@@ -116,7 +117,7 @@ async fn write(app: State<'_, App>, request: Request<'_>) -> Answer<Stat> {
         InvokeBody::Json(list) => serde_json::from_value::<Vec<u8>>(list.clone()).ok(),
     };
     let data = data.ok_or_else(|| format!("{path}: no bytes to write"))?;
-    with(&app, &header("folder"), move |o| o.folder.write(&path, &data)).await
+    with(&app, &header("folder"), move |o| if new { o.folder.write_new(&path, &data) } else { o.folder.write(&path, &data) }).await
 }
 
 #[tauri::command]
@@ -154,6 +155,22 @@ async fn put_back(app: State<'_, App>, folder: String, kept: String, to: String)
 #[tauri::command]
 async fn copy(app: State<'_, App>, folder: String, from: String, to: String) -> Answer<()> {
     with(&app, &folder, move |o| o.folder.copy(&from, &to)).await
+}
+
+/// Puts files and folders on the computer's clipboard, for another program.
+#[tauri::command]
+async fn copy_files(app: State<'_, App>, folder: String, paths: Vec<String>) -> Answer<()> {
+    with(&app, &folder, move |o| forma_files::clip::put(&paths.iter().map(|p| o.folder.place(p)).collect::<Answer<Vec<_>>>()?)).await
+}
+
+/// Asks a web page what it is called: a line that says how it answered, and what it is.
+#[tauri::command]
+async fn web_page(url: String, head: bool) -> Answer<Response> {
+    let page = tauri::async_runtime::spawn_blocking(move || forma_files::web::page(&url, head)).await.map_err(|e| e.to_string())??;
+    let mut all = serde_json::to_vec(&(page.status, page.kind, page.length)).map_err(|e| e.to_string())?;
+    all.push(b'\n');
+    all.extend(page.bytes);
+    Ok(Response::new(all))
 }
 
 #[tauri::command]
@@ -295,7 +312,7 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(App { started, open: Mutex::default(), watcher: Mutex::default(), closing: AtomicBool::new(false) })
-        .invoke_handler(tauri::generate_handler![walk, open_file, show_file, entries, exists, stat, read, write, mkdir, rename, rmdir, trash, recycle, put_back, copy, lock_take, lock_leave, folder_saved, folder_pick, since_start, close])
+        .invoke_handler(tauri::generate_handler![walk, open_file, show_file, entries, exists, stat, read, write, mkdir, rename, rmdir, trash, recycle, put_back, copy, copy_files, web_page, lock_take, lock_leave, folder_saved, folder_pick, since_start, close])
         .setup(|app| {
             let (new_window, navigation) = (app.handle().clone(), app.handle().clone());
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

@@ -6,7 +6,9 @@
 // Run with `node smoke/web.mjs` (npm run smoke runs it). PLAYWRIGHT_CHROMIUM=<path> uses a Chromium already on the machine.
 import { build } from 'esbuild';
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { promises as fs } from 'node:fs';
 import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { launch, phoneOptions } from './engine.mjs';
@@ -572,6 +574,100 @@ await part('web app window: files deleted and copied', async () => {
   await toast('Deleted Home.forma · in .trash');
   same(await there('Home.forma'), false, 'app: one file is not asked about when Obsidian is set so');
   await page.close();
+});
+
+await part('web app window: files from outside', async () => {
+  // Real files, dragged over the page as another program does it (the browser's own drag, not an event made in the page).
+  const outside = await fs.mkdtemp(join(tmpdir(), 'forma-drop-'));
+  await fs.mkdir(join(outside, 'Photos/2026'), { recursive: true });
+  await fs.writeFile(join(outside, 'Photos/a.jpg'), 'a');
+  await fs.writeFile(join(outside, 'Photos/2026/b.jpg'), 'b');
+  await fs.writeFile(join(outside, 'Photos/.hidden'), 'x');
+  await fs.writeFile(join(outside, 'Two.md'), 'from outside');
+  const page = await open(false);
+  const home = await page.evaluate(async () => {
+    const home = web.sample(['H1']);
+    await web.put('Home.forma', home);
+    await web.put('a/Two.md', 'mine');
+    await web.put('a/deep/x.txt', 'x');
+    await web.put('Pictures.forma', web.sampleWithNote('![[pic.png]]'));
+    await web.put('pic.png', [...atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==')].map((c) => c.charCodeAt(0)));
+    await web.put('.obsidian/app.json', '{"trashOption":"local","attachmentFolderPath":"files"}');
+    return home;
+  });
+  await fs.writeFile(join(outside, 'Home.forma'), new Uint8Array(home));
+  await page.evaluate((s) => web.startDesk(s, true), standIn);
+  await page.click('.fw-open-btn');
+  const line = (path) => page.locator(`.fw-row[data-path="${path}"]`);
+  const toast = (words) => until(page, (w) => { const t = document.querySelector('.fw-toast.is-shown'); return t && t.textContent.includes(w); }, words, `app: it says "${words}"`);
+  await line('a').waitFor();
+  const cdp = await page.context().newCDPSession(page);
+  const drag = (type, at, names) => cdp.send('Input.dispatchDragEvent', { type, x: at.x, y: at.y, data: { items: [], files: names.map((n) => join(outside, n)), dragOperationsMask: 1 } });
+  const middle = async (loc) => { const b = await loc.boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+  const drop = async (at, names) => { for (const type of ['dragEnter', 'dragOver', 'drop']) await drag(type, at, names); };
+
+  // Over a folder: it is marked, and opens when the mouse rests on it. Away again: no mark.
+  const a = await middle(line('a'));
+  await drag('dragEnter', a, ['Two.md']);
+  await drag('dragOver', a, ['Two.md']);
+  ok(await line('a').evaluate((e) => e.classList.contains('is-drop')), 'app: the folder under the mouse is marked');
+  await until(page, () => !!document.querySelector('.fw-row[data-path="a/deep"]'), null, 'app: a closed folder opens');
+  await drag('dragOver', { x: 700, y: 400 }, ['Two.md']);
+  await until(page, () => !document.querySelector('.is-drop'), null, 'app: no mark when the mouse left the list');
+
+  await drop(await middle(line('a')), ['Two.md', 'Photos']);
+  await toast('Copied 1 file and 1 folder to a');
+  same(await page.evaluate(async () => [await web.names('a'), await web.names('a/Photos'), String.fromCharCode(...await web.get('a/Two.md')), String.fromCharCode(...await web.get('a/Two 1.md'))]), [['Photos', 'Two 1.md', 'Two.md', 'deep'], ['2026', 'a.jpg'], 'mine', 'from outside'], 'app: the files are there, over none that was');
+  await until(page, () => !!document.querySelector('.fw-row[data-path="a/Photos"]'), null, 'app: and in the list');
+  await page.keyboard.press('Control+z');
+  await toast('The copies are in .trash');
+  same(await page.evaluate(() => web.names('a')), ['Two.md', 'deep'], 'app: Ctrl+Z takes them away again');
+
+  // A space that is here already, on the empty part of the list: an id of its own.
+  const box = await page.locator('.fw-list').boundingBox();
+  await drop({ x: box.x + 60, y: box.y + box.height - 10 }, ['Home.forma']);
+  await toast('Copied Home 1.forma to the top folder');
+  ok(await page.evaluate(async () => { const id = (b) => web.sheets(b).match(/"rootTopic":\{"id":"([^"]+)"/)?.[1]; const [x, y] = [id(await web.get('Home.forma')), id(await web.get('Home 1.forma'))]; return x && y && x !== y; }), 'app: the same space again has an id of its own');
+
+  // Let go where nothing takes it: the page is still the app.
+  await drop({ x: 700, y: 14 }, ['Two.md']);
+  await wait(200);
+  ok(await page.evaluate(() => 'web' in window && !!document.querySelector('.fw-list .fw-row')), 'app: a file let go on the bar is not opened over the app');
+
+  // Copy file, one and several.
+  await line('pic.png').click({ button: 'right' });
+  await page.locator('.fw-menu-item', { hasText: /^Copy file$/ }).click();
+  await toast('Copied pic.png.');
+  same(await page.evaluate(() => web.clip()), ['pic.png'], 'app: a file is on the clipboard');
+
+  // A pasted address takes its page's title.
+  await line('Home.forma').click();
+  await until(page, () => web.drawn().includes('H1'), null, 'app: a space is open');
+  const p = await page.evaluate(() => web.point('H1'));
+  await page.mouse.click(p.x, p.y);
+  await wait(450);
+  await page.keyboard.press('Tab');
+  await editorOpen(page);
+  await page.keyboard.type('see ');
+  await page.evaluate(() => { const d = new DataTransfer(); d.setData('text/plain', 'https://example.org/trip'); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); });
+  await until(page, () => document.activeElement.textContent.includes('Trip to Rome') || document.activeElement.value?.includes('Trip to Rome'), null, 'app: the address shows its title');
+  await page.keyboard.press('Enter');
+  await until(page, async () => web.tree(await web.get('Home.forma')).includes('[Trip to Rome](https://example.org/trip)'), null, 'app: and is saved with it');
+
+  // A picture that a space shows and that another program deleted into .trash: offered when the space is opened, and back.
+  await page.evaluate(async () => { await web.put('.trash/pic.png', await web.get('pic.png')); await web.remove('pic.png'); window.dispatchEvent(new Event('focus')); });
+  await until(page, () => !document.querySelector('.fw-row[data-path="pic.png"]'), null, 'app: the picture is gone');
+  await line('Pictures.forma').click();
+  await toast('pic.png, shown in Pictures, is in the trash.');
+  await page.locator('.fw-toast button', { hasText: 'Put back' }).click();
+  await toast('put back pic.png.');
+  await until(page, () => !!document.querySelector('.fw-row[data-path="files"]') && [...document.querySelectorAll('.fw-screen:not([hidden]) img')].some((i) => i.src.startsWith('blob:')), null, 'app: the space shows it again, from the folder for attachments');
+  ok(await page.evaluate(() => web.exists('files/pic.png')), 'app: it went where Obsidian keeps attachments');
+  // Deleted while the space is open (the page may hear of it from the map's own look at the folder first).
+  await page.evaluate(async () => { await web.remove('files/pic.png'); await web.app.poll(['files/pic.png']); });
+  await toast('deleted, but Pictures still shows'); // (with the first one, when that was less than two seconds ago)
+  await page.close();
+  await fs.rm(outside, { recursive: true });
 });
 
 await part('web app window: folders, and a move cut off', async () => {

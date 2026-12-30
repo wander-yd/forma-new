@@ -11,7 +11,7 @@ import { NEW_MIND_MAP_LABEL, NEW_SPACE_LABEL } from '../src/labels';
 import { MapScreen } from '../src/mapscreen';
 import { PdfPages } from '../src/attach/pdfpages';
 import { webPdf } from './pdfjs';
-import type { VaultEvent } from '../src/core/platform';
+import type { PageFetch, VaultEvent } from '../src/core/platform';
 import type { ScreenShell, ShownFile } from '../src/screen/shell';
 import { MapStores } from '../src/store/registry';
 import { provideDiagrams } from '../src/note/diagram';
@@ -26,6 +26,7 @@ import { DeviceSizeStore, pageClock } from '../src/obsidian/devicesizes';
 import { DeviceSizes } from '../src/store/devicesizes';
 import { DrawnFrame } from '../src/obsidian/framegate';
 import { installDomHelpers } from '../src/planner/dom';
+import { shellFileOut } from './fileout';
 import type { DirLike } from './files';
 import { BrowserPlaces, type Place, type Places, type ShellFiles } from './places';
 import { setIcon } from './icons';
@@ -88,6 +89,8 @@ export interface WebAppOptions {
   timings?: TimingStore;
   /** What the word Trial in the bar says when the mouse rests on it. */
   about?: string;
+  /** Asks a web page what it is called, for an address that is pasted. Left out: the address stays as it is (a browser lets a page ask no other site). */
+  fetchPage?: PageFetch;
   /** How long ago what the person started was started (ms). When left out: since the page began to load. */
   sinceStart?: () => Promise<number>;
 }
@@ -518,7 +521,7 @@ export class WebApp {
     const links = webLinks(vault, (path, anchor, newTab) => void this.follow(path, anchor, newTab), (m) => this.notice(m), this.elsewhere());
     const shell: ScreenShell = {
       index: sharedVaultIndex(vault, files, vault, restAWhile),
-      platform: { files, vault, links, notice: (m, ms) => this.notice(m, ms), icon: setIcon, isPhone: phone },
+      platform: { files, vault, links, notice: (m, ms) => this.notice(m, ms), icon: setIcon, isPhone: phone, fetchPage: this.options.fetchPage, out: shellFileOut(files) },
       sizes: this.sizes,
       file: () => pane.shown,
       menu: (items, at, hidden) => { showMenu(this.doc, items, at, hidden); },
