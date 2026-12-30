@@ -18,6 +18,7 @@ import { openPicker } from '../../src/ui/picker';
 import { openQuickSwitch } from '../../src/ui/quickswitch';
 import { restAWhile, sharedVaultIndex } from '../../src/vault/linkfiles';
 import { showMenu } from '../menu';
+import { PutBack } from '../../src/attach/putback';
 import { SheetMemory } from '../../src/attach/sheetmemory';
 import { PdfPageMemory } from '../../src/attach/pdfmemory';
 import type { VaultEvent } from '../../src/core/platform';
@@ -35,7 +36,9 @@ import { keptFor, type Pane, WEB_VERSION, WebApp, type WebAppOptions } from '../
 import type { WebVault } from '../vault';
 import { FileList, type KeptList } from './filelist';
 import { canMove as movable, FileWork } from './filework';
+import { hasFiles } from './dropped';
 import { DESK_KEYS, type DeskDo, deskKey, type DeskKey } from './keys';
+import { deskPutBackHost } from './putback';
 import { TabBar } from './tabbar';
 import { type KeptTabs, restoreTabs, type Tab, Tabs } from './tabs';
 import { dirOf, extOf, isSystem, type Item, nameOf, opensHere } from './tree';
@@ -49,7 +52,7 @@ const SCAN_AFTER = 300;
 /** Commands of the plugin that need Obsidian, or a part the app does not have yet (tasks, Daywheel, capture: A4). */
 const NOT_HERE = new Set([
   'convert-to-forma', 'new-sprint', 'show-sprint', 'save-clipboard-formats', 'debug-note-sizes', 'debug-speed', 'rebuild-search-copies',
-  'put-back-attachments', 'quick-capture', 'open-day-planner', 'open-tasks', 'try-drawing', 'open-outline',
+  'quick-capture', 'open-day-planner', 'open-tasks', 'try-drawing', 'open-outline',
 ]);
 
 interface Command { name: string; key: string; run(): void }
@@ -66,6 +69,8 @@ export class DeskApp extends WebApp {
   private outlineOpen = false;
   /** What is in the folder, by path, as read last. */
   private byPath = new Map<string, Item>();
+  /** There is more in it than was read. */
+  private partly = false;
   /** Tabs whose file is not in the folder any more: their screen is closed, and opened again if the file comes back. */
   private readonly gone = new Set<number>();
   /** The file asked for last in each screen: one that was given up is not to take the screen when it has loaded. */
@@ -76,6 +81,8 @@ export class DeskApp extends WebApp {
   private stopTree: (() => void) | null = null;
   /** Renames and moves; null: no folder, or one whose files cannot be moved from here. */
   private work: FileWork | null = null;
+  /** Pictures and files that spaces show and that are gone, put back from .trash; null: as [work]. */
+  private putBack: PutBack | null = null;
   /** Files that another program moved; null: no folder. */
   private outsideMoves: OutsideMoves | null = null;
   /** How many moves were made here: what was read of the folder before one is not what it has after it. */
@@ -107,6 +114,7 @@ export class DeskApp extends WebApp {
       rename: (path, typed) => this.work?.rename(path, typed) ?? Promise.resolve(null),
       move: (paths, into) => void this.work?.move(paths, into),
       remove: (paths) => void this.work?.remove(paths),
+      bring: (entries, into) => void this.work?.bring(entries, into),
       undo: () => void this.work?.undo(),
       say: (message) => this.notice(message),
     }, { text: `Trial ${WEB_VERSION}`, about: options.about ?? '' });
@@ -117,6 +125,10 @@ export class DeskApp extends WebApp {
     this.showEmpty('Open a folder with Forma files in it.', this.pane);
     // Where nothing tells of changes (a network drive), coming back to the window reads the folder again.
     this.doc.defaultView?.addEventListener('focus', () => this.scanSoon());
+    // A file let go where nothing takes it is not opened over the app.
+    for (const type of ['dragover', 'drop'] as const) {
+      this.doc.addEventListener(type, (e) => { if (!e.defaultPrevented && hasFiles(e.dataTransfer)) { e.preventDefault(); e.dataTransfer!.dropEffect = 'none'; } });
+    }
     this.redraw();
   }
 
@@ -169,7 +181,7 @@ export class DeskApp extends WebApp {
       wait,
       now: () => Date.now(),
     });
-    if (!movable(files)) { this.work = null; return; }
+    if (!movable(files)) { this.work = null; this.putBack = null; return; }
     let kept: MapStores | null = null; // (the maps of this folder, also when another one is open by now; made just after this)
     const stores = (): MapStores => (here() ? kept = this.stores! : kept!);
     this.work = new FileWork({
@@ -188,6 +200,14 @@ export class DeskApp extends WebApp {
     });
     const { mover } = this.work;
     files.rename = (from, to) => mover.renamed(from, to); // (a page's file is called as its title says)
+    this.putBack = new PutBack(deskPutBackHost({
+      files,
+      items: () => this.byPath,
+      attachmentPath: (name, from) => vault.attachmentPath(name, from),
+      restored: async (path) => { await vault.came(path).catch(() => {}); if (here()) await this.scan(); },
+      tell: (message, button) => { if (here()) this.notice(`Forma: ${message}`, button ? 60_000 : 15_000, button ?? undefined); },
+      later: (job, ms) => { window.setTimeout(job, ms); },
+    }));
   }
 
   /** The app itself moved [m]. */
@@ -263,7 +283,9 @@ export class DeskApp extends WebApp {
 
   protected override outside(event: VaultEvent, path: string): void {
     if (event !== 'delete') { this.outsideMoves?.modified(path); super.outside(event, path); return; }
+    const was = this.byPath.get(path);
     this.byPath.delete(path); // (the list may be read only after this)
+    if (was && !this.deleting) { this.putBack?.deleted(path, was); this.scanSoon(); }
     const maybe = this.deleting ? false : this.outsideMoves?.deleted(path) ?? false;
     this.stores?.deleted(path, maybe);
     if (!maybe) this.forget(path);
@@ -357,11 +379,12 @@ export class DeskApp extends WebApp {
         if (moves !== this.moves) { this.scanAgain = true; continue; } // (what was read is from before a move)
         const before = this.byPath;
         this.byPath = new Map(items.map((i) => [i.path, i]));
+        this.partly = more;
         // Every space and note can be linked to and found by Quick switch, not only those of the folders looked at.
         vault.known(items.filter((i) => !i.dir && !isSystem(i.path)));
         this.fileList.setItems(items, more);
         if (before.size > 0 && !more) {
-          for (const i of before.values()) if (!i.dir && !this.byPath.has(i.path) && !isSystem(i.path)) vault.dropped(i.path);
+          for (const i of before.values()) if (!i.dir && !this.byPath.has(i.path) && !isSystem(i.path)) { vault.dropped(i.path); this.putBack?.deleted(i.path, i); }
           for (const i of items) if (!i.dir && !before.has(i.path) && !isSystem(i.path)) this.outsideMoves?.created(i.path); // (one deleted to .trash did not move)
           await this.outsideMoves?.idle(); // (one that another program only moved: its tab goes on at once)
         }
@@ -425,7 +448,12 @@ export class DeskApp extends WebApp {
     }
     this.redraw(); // (the tab says the name at once)
     await super.openFile(path, anchor);
-    if (pane.shown?.path === path) new RecentPlaces(this.kept).visit({ path });
+    if (pane.shown?.path === path) {
+      new RecentPlaces(this.kept).visit({ path });
+      // What it shows may have been deleted while the app was not open. (Asked once the whole folder is known.)
+      const { putBack } = this;
+      void (this.scanning ?? Promise.resolve()).then(() => { if (putBack === this.putBack && this.byPath.size > 0 && !this.partly) void putBack?.opened(path); });
+    }
     if (!this.byPath.has(path)) this.scanSoon(); // (a space just made)
     this.arrived();
   }
@@ -660,6 +688,7 @@ export class DeskApp extends WebApp {
       if (items.length > 0) items.push({ separator: true });
       if (picked.length === 1) items.push({ title: 'Rename', icon: 'pencil', hint: 'F2', onClick: () => this.fileList.rename(now(on.path)) });
       items.push({ title: goes.length === 1 ? 'Move to…' : `Move ${goes.length} to…`, icon: 'folder-input', onClick: act(() => this.work?.moveTo(goes.map(now), [...this.byPath.values()])) });
+      if (files.toClipboard) items.push({ title: goes.length > 1 ? `Copy ${goes.length}` : on.dir ? 'Copy folder' : 'Copy file', icon: 'files', onClick: () => void this.copyOut(goes.map(now)) });
       items.push({ title: 'Copy to…', icon: 'copy', onClick: act(() => this.work?.moveTo(goes.map(now), [...this.byPath.values()], true)) });
       items.push({ title: goes.length === 1 ? DELETE.title : `Delete ${goes.length}`, icon: DELETE.icon, hint: 'Delete', onClick: act(() => void this.work?.remove(goes.map(now))) });
     }
@@ -667,6 +696,18 @@ export class DeskApp extends WebApp {
       items.push({ title: 'Show in folder', icon: 'folder-open', onClick: () => void files.showInFolder!(now(on.path)).catch((e: Error) => this.notice(e.message)) });
     }
     if (items.length > 0) showMenu(this.doc, items, at);
+  }
+
+  /** [paths] go on the computer's clipboard, to be pasted in another program. */
+  private async copyOut(paths: string[]): Promise<void> {
+    const files = this.files!, now = this.work!.mover.follower(); // (a title that was still typed gives its file another name)
+    try {
+      this.settleScreens(); // (what is being typed goes along)
+      await this.stores?.settled();
+      await this.work?.mover.idle();
+      await files.toClipboard!(paths.map(now));
+      this.notice(`Copied ${paths.length === 1 ? nameOf(now(paths[0])) : `${paths.length} files and folders`}. Paste it in another program.`);
+    } catch (e) { this.notice(`Could not copy: ${(e as Error).message}`); }
   }
 
   private tabMenu(id: number, at: MouseEvent): void {
@@ -762,7 +803,7 @@ export class DeskApp extends WebApp {
       notify: (message) => this.notice(message),
       quickCapture: () => {},
       quickSwitch: () => this.quickSwitch(),
-      putBackMissing: () => {},
+      putBackMissing: (path) => void (this.scanning ?? Promise.resolve()).then(() => (this.partly ? this.notice('There are too many files in this folder to tell which are missing.') : this.putBack?.opened(path, true))),
       openDaywheel: none,
       openTasks: none,
       tryDrawing: none,

@@ -75,5 +75,8 @@ export const backWords = (back: readonly Found[]): string => (back.length === 0 
 /** One line for what was copied; '' when nothing was. */
 export const copiedWords = (made: readonly Found[], into: string): string => (made.length === 0 ? '' : `Copied to ${placeName(into)}: ${named(made)}`);
 
+/** One line for what was brought in from elsewhere on the computer; '' when nothing was. */
+export const broughtWords = (made: readonly Found[], into: string): string => (made.length === 0 ? '' : `Copied ${named(made)} to ${placeName(into)}`);
+
 /** What did not go as asked, for files that were deleted or copied. */
 export const stayedWords = (left: readonly { path: string; why: string }[], what: string): string[] => left.map((l) => `${nameOf(l.path)} ${what}: ${l.why}.`);

@@ -1,12 +1,12 @@
 # Forma's own app (Windows, trial)
 
-Design: [docs/design/standalone-app.md](../../docs/design/standalone-app.md), sections 14 to 16. The page is the web version's (`../web/`), in the app's own window (`../web/desk/`: the file list, files renamed, moved, copied and deleted, tabs, Quick switch, commands, keys); only what a program on the computer can do is here. `smoke/web.mjs` drives that window in a browser.
+Design: [docs/design/standalone-app.md](../../docs/design/standalone-app.md), sections 14 to 16. The page is the web version's (`../web/`), in the app's own window (`../web/desk/`: the file list, files renamed, moved, copied, deleted and dropped in, tabs, Quick switch, commands, keys); only what a program on the computer can do is here. `smoke/web.mjs` drives that window in a browser.
 
 | Where | What |
 |---|---|
 | `main.ts`, `files.ts`, `places.ts` | The page's side: the files and the folder, asked of the Rust side |
 | `menu.ts` | Where the browser's own right-click menu stays (text), and where not (it has Refresh) |
-| `files/` | Rust, no window: one folder (`folder.rs`), the recycle bin (`bin.rs`), turns at a file with the plugin (`turns.rs`) |
+| `files/` | Rust, no window: one folder (`folder.rs`), the recycle bin (`bin.rs`), the clipboard (`clip.rs`), the title of a web page (`web.rs`), turns at a file with the plugin (`turns.rs`) |
 | `shell/` | Rust and Tauri 2: the window, the folder picker, what changed, closing |
 | `build.mjs` | Builds the page into `../build/app-page/` |
 

@@ -178,6 +178,9 @@ export class WebVault implements Vault {
     for (const { now } of gone) for (const l of [...this.listeners]) l('rename', { name: nameOf(now), path: now });
   }
 
+  /** The file [path] is there again, wherever a link that asked for it expected it. */
+  async came(path: string): Promise<void> { await this.see(path); }
+
   /** The file [path] is not in the folder any more, as the app's file list found. */
   dropped(path: string): void { this.forget(path); }
 

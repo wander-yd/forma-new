@@ -5,10 +5,24 @@
 
 import type { Item } from '../web/desk/tree';
 import type { Entry } from '../web/files';
-import type { ShellFiles, Written } from '../web/places';
+import type { PageFetch, ShellFiles, Written } from '../web/places';
 
 /** Asks the Rust side (Tauri's invoke). An error comes as text. */
 export type Invoke = (command: string, args?: Record<string, unknown> | Uint8Array, options?: { headers: Record<string, string> }) => Promise<unknown>;
+
+/**
+ * The title of a web address that was pasted (src/linktitle.ts) is asked by the Rust side (files/src/web.rs): the page itself
+ * may reach nothing outside the app. The answer is a line that says how the site answered, and then what it sent.
+ */
+export function webPages(invoke: Invoke): PageFetch {
+  return async (url, method) => {
+    // (After one call that failed, Tauri brings bytes as a list of numbers.)
+    const all = new Uint8Array((await invoke('web_page', { url, head: method === 'HEAD' })) as ArrayBuffer | number[]);
+    const end = all.indexOf(10);
+    const [status, type, length] = JSON.parse(new TextDecoder().decode(all.subarray(0, end))) as [number, string, number];
+    return { status, type, length, bytes: all.slice(end + 1) };
+  };
+}
 
 interface Stat { mtime: number; size: number }
 
@@ -36,6 +50,7 @@ export class AppFiles implements ShellFiles {
   recycle(path: string): Promise<boolean> { return this.ask('recycle', { path }); }
   putBack(kept: string, path: string): Promise<void> { return this.ask('put_back', { kept, to: path }); }
   copy(from: string, to: string): Promise<void> { return this.ask('copy', { from, to }); }
+  toClipboard(paths: string[]): Promise<void> { return this.ask('copy_files', { paths }); }
   move(from: string, to: string): Promise<void> { return this.ask('rename', { from, to }); }
   removeEmpty(path: string): Promise<boolean> { return this.ask('rmdir', { path }); }
   /** Given by the window (web/desk/filework.ts): the links follow. */
@@ -48,16 +63,20 @@ export class AppFiles implements ShellFiles {
   /** (Without the mark some editors put at the start, as Obsidian reads it.) */
   async read(path: string): Promise<string> { return new TextDecoder().decode(await this.readBytes(path)); }
 
-  async writeBytes(path: string, data: Uint8Array): Promise<void> {
-    let now: Stat;
+  /** The bytes go as they are; a header takes no letters outside ASCII. */
+  private async put(path: string, data: Uint8Array, more: Record<string, string> = {}): Promise<Stat> {
     try {
-      // The bytes go as they are; a header takes no letters outside ASCII.
-      now = (await this.invoke('write', data, { headers: { folder: this.folder, path: encodeURIComponent(path) } })) as Stat;
+      return (await this.invoke('write', data, { headers: { folder: this.folder, path: encodeURIComponent(path), ...more } })) as Stat;
     } catch (e) {
       throw e instanceof Error ? e : new Error(String(e));
     }
+  }
+
+  async writeBytes(path: string, data: Uint8Array): Promise<void> {
+    const now = await this.put(path, data);
     this.written?.(path, data, now.mtime);
   }
+  async writeNew(path: string, data: Uint8Array): Promise<void> { await this.put(path, data, { new: '1' }); }
 
   write(path: string, data: string): Promise<void> { return this.writeBytes(path, new TextEncoder().encode(data)); }
 

@@ -2,7 +2,7 @@
 // (web/shell.ts) in the app's own window (web/desk/: a file list and tabs), with the app's files, folder and way of closing.
 
 import { DeskApp } from '../web/desk/desk';
-import type { Invoke } from './files';
+import { type Invoke, webPages } from './files';
 import { keepsBrowserMenu } from './menu';
 import { AppPlaces, type Listen } from './places';
 
@@ -11,7 +11,8 @@ const invoke: Invoke = (command, args, options) => core.invoke(command, args, op
 
 const app = new DeskApp(document.getElementById('app')!, {
   places: new AppPlaces(invoke, (name, on) => event.listen(name, on)),
-  about: 'This is a trial of Forma as an app of its own. Use it on a copy of your notes only. Nothing is sent anywhere.',
+  about: 'This is a trial of Forma as an app of its own. Use it on a copy of your notes only. Nothing of them is sent anywhere. When you paste a web address, its site is asked for the title.',
+  fetchPage: webPages(invoke),
   sinceStart: async () => (await invoke('since_start')) as number,
 });
 

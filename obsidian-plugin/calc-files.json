@@ -117,6 +117,7 @@
     "src/menu.ts",
     "src/menuitems.ts",
     "src/moves/bin.ts",
+    "src/moves/bringer.ts",
     "src/moves/copier.ts",
     "src/moves/disk.samples.ts",
     "src/moves/links.ts",

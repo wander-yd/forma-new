@@ -187,6 +187,11 @@ fn a_copy_is_whole_and_over_nothing() {
     assert_eq!(p.folder.read("c/d/photo.png").unwrap(), vec![7; 300_000]);
     assert!(p.folder.copy("a/photo.png", "c/d/photo.png").unwrap_err().contains("already"));
     assert!(p.folder.copy("a", "b").unwrap_err().contains("not a file"));
+    // A file from elsewhere: the same, and what is there keeps its bytes.
+    assert_eq!(p.folder.write_new("c/new/in.png", b"in").unwrap().size, 2);
+    assert!(p.folder.write_new("c/new/in.png", b"other").unwrap_err().contains("already"));
+    assert_eq!(p.folder.read("c/new/in.png").unwrap(), b"in");
+    assert!(p.folder.write_new(".obsidian/x.png", b"x").is_err() && p.folder.write_new("../x", b"x").is_err());
     assert!(p.folder.copy("a/no", "b").is_err() && p.folder.copy("a/photo.png", ".obsidian/x.png").is_err() && p.folder.copy("../x", "b").is_err());
     assert_eq!(fs::read_dir(p.root.join("c/d")).unwrap().count(), 1, "nothing unfinished is left");
 }

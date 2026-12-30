@@ -2,6 +2,7 @@
 // the app's own window for the app (app/places.ts). The shell works with either and knows nothing of how the files are reached.
 
 import type { Files } from '../src/core/files';
+export type { PageFetch } from '../src/core/platform';
 import type { Item } from './desk/tree';
 import { BrowserFiles, type DirLike, type Entry } from './files';
 import type { Memory } from './kv';
@@ -34,6 +35,10 @@ export interface ShellFiles extends Files {
   putBack?(kept: string, path: string): Promise<void>;
   /** A copy of a file, never over one that is there; its folder is made. */
   copy?(from: string, to: string): Promise<void>;
+  /** A file that was not there yet, from outside the folder; never over one that is there. The vault is not told: it may be one of thousands. */
+  writeNew?(path: string, data: Uint8Array): Promise<void>;
+  /** Puts files and folders on the computer's clipboard, for another program. */
+  toClipboard?(paths: string[]): Promise<void>;
 }
 
 /** Tells the vault of a file that was written (its bytes, and its time after that). */

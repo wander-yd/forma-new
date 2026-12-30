@@ -7,7 +7,8 @@ import { OPEN_SCHEMES } from '../src/note/href';
 import { MapStores } from '../src/store/registry';
 import { MemoryVersions } from '../src/store/saves';
 import { WebVault } from '../web/vault';
-import { AppFiles, type Invoke } from './files';
+import { AppFiles, type Invoke, webPages } from './files';
+import { titleOf } from '../src/linktitle';
 import { AppPlaces } from './places';
 
 const pause = (ms: number): Promise<void> => new Promise((r) => { setTimeout(r, ms); });
@@ -36,6 +37,7 @@ class Rust {
       case 'read': if (!f) throw `${a.path}: not found`; return f.bytes.slice().buffer; // (a Rust error comes as text)
       case 'write': {
         assert.ok(raw && /^[\x20-\x7e]*$/.test(options!.headers.path), 'bytes as they are, and a header of plain letters');
+        if (options!.headers.new === '1' && f) throw `There is already something at ${a.path}`;
         if (a.path === 'locked.md') throw 'locked.md: another program has it';
         this.files.set(at, { bytes: args.slice(), mtime: ++this.time });
         return { mtime: this.time, size: args.length };
@@ -66,6 +68,7 @@ class Rust {
         return null;
       }
       case 'walk': this.asked.push(`hidden ${(a as unknown as { hidden: boolean }).hidden}`); return { items: [], more: false };
+      case 'copy_files': this.asked.push(`copied ${(a as unknown as { paths: string[] }).paths.join(' ')}`); return null;
       case 'open_file': case 'show_file': return null;
       case 'lock_take': {
         if (this.noLocks) return null;
@@ -112,6 +115,14 @@ async function run(): Promise<void> {
     await files.putBack('.trash/here.md', '旅行/here.md');
     assert.deepEqual([await files.read('旅行/here.md'), await files.read('copy.md')], ['h', 'h']);
     await assert.rejects(files.copy('copy.md', '旅行/here.md'), /already/);
+
+    // From outside: never over what is there, and the vault is not told (it may be one of thousands). To the clipboard.
+    await files.writeNew('旅行/new.png', new Uint8Array([1]));
+    await assert.rejects(files.writeNew('旅行/here.md', new Uint8Array([1])), /already/);
+    assert.equal(await files.read('旅行/here.md'), 'h');
+    assert.ok(!told.some((t) => t.includes('new.png')));
+    await files.toClipboard(['a/b.pdf', '旅行']);
+    assert.equal(rust.asked[rust.asked.length - 1], 'copied a/b.pdf 旅行');
 
     // A picture beside the map is not read until it is asked for; the folder's list is not a look at any file.
     assert.deepEqual((await files.entries('x', (n) => n.endsWith('.md'))).map((e) => e.looked), [true, false, true]);
@@ -186,6 +197,20 @@ async function run(): Promise<void> {
     assert.deepEqual(heard, [['a/x.md', 'a/y.md', 'z.png'], 'all']);
     stop!();
     assert.equal(hear.size, 0);
+  }
+  // A web page's title, asked of the Rust side: how it answered on the first line, then the page, as bytes or as a list.
+  {
+    const page = '<title>Trip\nto 罗马</title>', asked: unknown[] = [];
+    for (const list of [false, true]) {
+      const fetch = webPages(async (command, args) => {
+        asked.push([command, args]);
+        const all = new TextEncoder().encode(`[200,"text/html; charset=utf-8",42]\n${(args as { head: boolean }).head ? '' : page}`);
+        return list ? [...all] : all.buffer;
+      });
+      assert.deepEqual(await fetch('https://a.example/x', 'HEAD'), { status: 200, type: 'text/html; charset=utf-8', length: 42, bytes: new Uint8Array() });
+      assert.equal(await titleOf(fetch, 'https://a.example/x'), 'Trip to 罗马');
+    }
+    assert.deepEqual(asked[0], ['web_page', { url: 'https://a.example/x', head: true }]);
   }
   // The Rust side passes on the links that the page opens outside, and no others.
   const passed = /matches!\(url\.scheme\(\), ([^)]*)\)/.exec(readFileSync('app/shell/src/main.rs', 'utf8'))![1];

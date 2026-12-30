@@ -1,15 +1,16 @@
-// What the app's file list does with files (docs/design/standalone-app.md §13, A3b): Rename, Move to…, Copy to…, Delete, New folder, Undo.
-// What goes where is worked out in src/moves/plan.ts, done with its links in src/moves/mover.ts (bin.ts: deleted, copier.ts: copied) and said in
+// What the app's file list does with files (docs/design/standalone-app.md §13, A3b): Rename, Move to…, Copy to…, Delete, New folder, files dropped in, Undo.
+// What goes where is worked out in src/moves/plan.ts, done with its links in src/moves/mover.ts (bin.ts: deleted, copier.ts: copied, bringer.ts: from outside) and said in
 // src/moves/words.ts; here is what is asked of the person, and which files, maps and notes of this device it is about.
 // One for each folder that is open: a go that is still running when another one is picked goes on in its own.
 
 import { inTurn } from '../../src/core/files';
 import type { LinkFormat } from '../../src/moves/links';
 import { type BinHost, type DeletePlan, type Deleted, deleteFiles, planDelete, takeBack } from '../../src/moves/bin';
+import { bringFiles } from '../../src/moves/bringer';
 import { copyFiles } from '../../src/moves/copier';
 import { type Ask, type Done, Mover, type Plan } from '../../src/moves/mover';
-import { type Found, type Move, dirOf, mayNotGo, nameOf, nameProblem, planCopy, planMove, planRename, type Refused, spelled } from '../../src/moves/plan';
-import { askDelete, askWords, backWords, copiedWords, deletedWords, doneWords, leftWords, placeName, stayedWords } from '../../src/moves/words';
+import { type Found, type Move, dirOf, mayNotGo, nameOf, nameProblem, planBring, planCopy, planMove, planRename, type Refused, spelled } from '../../src/moves/plan';
+import { askDelete, askWords, backWords, broughtWords, copiedWords, deletedWords, doneWords, leftWords, placeName, stayedWords } from '../../src/moves/words';
 import type { PageFile } from '../../src/pagetree';
 import type { KeyValue } from '../../src/space/viewmemory';
 import { PageMarks } from '../../src/store/pagemarks';
@@ -17,10 +18,11 @@ import type { MapStores } from '../../src/store/registry';
 import { openDialog } from '../../src/ui/dialog';
 import { openPicker } from '../../src/ui/picker';
 import type { ShellFiles } from '../places';
+import { type DropEntry, readDropped } from './dropped';
 import { isSystem, type Item } from './tree';
 
 /** Files with this window's way to move them. */
-export type MovingFiles = ShellFiles & Required<Pick<ShellFiles, 'move' | 'toTrash' | 'putBack' | 'copy'>>;
+export type MovingFiles = ShellFiles & Required<Pick<ShellFiles, 'move' | 'toTrash' | 'putBack' | 'copy' | 'writeNew'>>;
 export const canMove = (files: ShellFiles): files is MovingFiles => files.move !== undefined;
 
 export interface FileWorkHost {
@@ -274,16 +276,46 @@ export class FileWork {
         left.push(...done.left);
       });
       if (made.length > 0) {
-        this.mover.forget();
-        const later = this.mover.follower(); // (a copy whose title was changed since has another name)
-        this.made = [];
-        this.other = () => this.uncopy(made, later);
         this.keepTarget(into);
-        this.say(copiedWords(made, into), UNDO_SHOWN, { label: 'Undo', run: () => void this.undo() });
+        this.wasMade(made, copiedWords(made, into));
       }
       this.report(stayedWords(left, 'was not copied'));
     });
     return made.length > 0;
+  }
+
+  /** What was dropped from another program is written into the folder [into]. */
+  async bring(entries: readonly DropEntry[], into: string): Promise<boolean> {
+    const now = this.mover.follower();
+    let made: Found[] = [];
+    await this.told(async () => {
+      const { files } = this.host, { all: dropped, left } = await readDropped(entries);
+      const from = new Map(dropped.map((d) => [d.path, d.file]));
+      await this.mover.turn(async () => {
+        const items = await this.everything(), pages = await this.host.pages(), plan = planBring(dropped, now(into), items);
+        left.push(...plan.refused);
+        const done = await bringFiles(plan.groups, pages.flatMap((p) => (p.id ? [p.id] : [])), {
+          read: async (path) => new Uint8Array(await from.get(path)!.arrayBuffer()),
+          called: (path) => from.get(path)!.name,
+          make: (path, bytes) => files.writeNew(path, bytes),
+          mkdir: (path) => files.mkdir(path),
+        });
+        ({ made } = done);
+        left.push(...done.left);
+      });
+      if (made.length > 0) this.wasMade(made, broughtWords(made, into));
+      this.report(stayedWords(left, 'was not copied'));
+    }, 'Copying the files…');
+    return made.length > 0;
+  }
+
+  /** [made] are new in the folder; Undo takes them away again. */
+  private wasMade(made: Found[], words: string): void {
+    this.mover.forget();
+    const later = this.mover.follower(); // (a copy whose title was changed since has another name)
+    this.made = [];
+    this.other = () => this.uncopy(made, later);
+    this.say(words, UNDO_SHOWN, { label: 'Undo', run: () => void this.undo() });
   }
 
   /** The copies go again: into .trash, as something may have been written in them since. */
@@ -323,8 +355,8 @@ export class FileWork {
   }
 
   /** [work] with a word when it takes long and when it fails; the list is read again after it. */
-  private async told(work: () => Promise<void>): Promise<void> {
-    const wait = window.setTimeout(() => { this.host.say('Looking at the links…', 60_000); this.looking = true; }, SLOW);
+  private async told(work: () => Promise<void>, slow = 'Looking at the links…'): Promise<void> {
+    const wait = window.setTimeout(() => { this.host.say(slow, 60_000); this.looking = true; }, SLOW);
     this.quiet = () => { window.clearTimeout(wait); if (this.looking) this.say('', 0); };
     try {
       await work();
@@ -336,7 +368,7 @@ export class FileWork {
     }
   }
 
-  /** "Looking at the links…" is on the screen. */
+  /** "Looking at the links…", or what else takes long, is on the screen. */
   private looking = false;
   /** Takes that away, and lets it not come. */
   private quiet: () => void = () => {};

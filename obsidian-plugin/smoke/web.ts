@@ -5,6 +5,7 @@ import { DeskApp } from '../web/desk/desk';
 import { WebApp } from '../web/shell';
 import { deviceMemory, type Memory } from '../web/kv';
 import { BrowserFiles, type DirLike } from '../web/files';
+import type { PageFetch } from '../src/core/platform';
 import { BrowserPlaces, type Place, type Places, type ShellFiles } from '../web/places';
 import { newForma, readMap, writeMap } from '../src/forma';
 import type { MapScreen } from '../src/mapscreen';
@@ -64,6 +65,13 @@ class MovingFiles extends BrowserFiles {
     if (await this.exists(to)) throw new Error(`There is already something at ${to}`);
     await api.put(to, await api.get(from) as number[]);
   }
+  async writeNew(path: string, data: Uint8Array): Promise<void> {
+    if (await this.exists(path)) throw new Error(`There is already something at ${path}`);
+    await api.put(path, [...data]);
+  }
+  /** What went to the computer's clipboard last. */
+  static clip: string[] = [];
+  toClipboard(paths: string[]): Promise<void> { MovingFiles.clip = paths; return Promise.resolve(); }
   async move(from: string, to: string): Promise<void> {
     if (await this.exists(to)) throw new Error(`There is already something at ${to}`);
     if (--MovingFiles.cutAt < 0) await new Promise(() => {}); // (the program was ended)
@@ -96,6 +104,12 @@ const movingPlaces = (memory: Memory): Places => {
     saved: async () => { const s = await places.saved(); return s && { ...s, place: await moving(s.place) }; },
     pick: async () => { const p = await places.pick(); return p && moving(p); },
   };
+};
+
+/** The web, as the app's Rust side asks it: one page. */
+const askedPage: PageFetch = async (url, method) => {
+  if (url !== 'https://example.org/trip') throw new Error('no such page');
+  return { status: 200, type: 'text/html; charset=utf-8', length: 0, bytes: method === 'HEAD' ? new Uint8Array() : new TextEncoder().encode('<html><head><title>Trip to Rome</title></head></html>') };
 };
 
 const api = {
@@ -196,13 +210,14 @@ const api = {
   startDesk(memory = false, moving = false): Promise<void> {
     const root = document.getElementById('app')!;
     root.replaceChildren();
-    this.app = new DeskApp(root, { ...(moving ? { places: movingPlaces(memory ? standIn : deviceMemory) } : { pick: folder as never }), memory: memory ? standIn : undefined });
+    this.app = new DeskApp(root, { ...(moving ? { places: movingPlaces(memory ? standIn : deviceMemory), fetchPage: askedPage } : { pick: folder as never }), memory: memory ? standIn : undefined });
     return this.app.start();
   },
   /** The app goes, as if it was ended, before the [n]th move from now is done. */
   cutMoves(n: number): void { MovingFiles.cutAt = n; },
   /** What went to the computer's recycle bin; [takes]: whether it takes any from here. */
   bin(takes?: boolean): string[] | null { if (takes !== undefined) MovingFiles.bin = takes ? [] : null; return MovingFiles.bin; },
+  clip(): string[] { return MovingFiles.clip; },
   /** Every map topic title drawn now (of the screen that shows: the app's window has one for each tab). */
   drawn(): string[] { return [...document.querySelectorAll('.fw-screen:not([hidden]) g[data-id]')].map((g) => g.textContent ?? ''); },
   /** Middle of the drawn topic whose text is [title]. */
