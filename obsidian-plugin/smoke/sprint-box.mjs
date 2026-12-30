@@ -597,6 +597,21 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same((await m(() => map.clipboard())).split('\n').slice(0, 3), [(await old.locator('.fs-name').textContent()) + ' · ' + (await old.locator('.fs-range').textContent()), 'Done 1 of 3', '✓ A1'], 'Copy puts the record on the clipboard as text');
   });
 
+  // Long days ("Mon 28 Dec 2026 – Sun 3 Jan 2027") pushed Copy out of the record card, under the next box (the smoke of every PR failed in that week).
+  await scenario('the record of a Sprint across a year', async ({ page, m }) => {
+    await m(() => { map.makeSprint(['A1'], { start: '2026-12-28', end: '2027-01-03' }); map.look(-200, -150, 1); map.command('show-sprint', map.sprintIds()[0]); map.look(-200, -150, 1); });
+    await settle(page);
+    const old = page.locator(`.fsb[data-sprint="${(await m(() => map.sprintIds()))[0]}"]`);
+    await old.locator('.fs-end').click();
+    await page.locator('.fe-end').click();
+    await settle(page);
+    await old.locator('.fsb-fold').click();
+    await settle(page);
+    const all = await old.boundingBox(), copy = await old.locator('.fs-copy').boundingBox();
+    ok(copy.x + copy.width <= all.x + all.width, `Copy is in the card (it ends at ${copy.x + copy.width}, the card at ${all.x + all.width})`);
+    same(await old.locator('.fs-range').textContent(), 'Mon 28 Dec 2026 – Sun 3 Jan 2027', 'its days');
+  });
+
   await scenario('with Nodes selected too', async ({ page, m, box, card }) => {
     await m(() => { map.makeSprint(['A1']); map.look(-200, -150, 1); map.command('show-sprint'); map.look(-200, -150, 1); });
     await settle(page);
