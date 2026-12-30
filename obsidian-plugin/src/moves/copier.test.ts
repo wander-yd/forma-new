@@ -99,6 +99,33 @@ void (async () => {
     assert.match(d.say('b/To.md'), /Rome 1/);
   }
 
+  // ---- a space that cannot be read gets no copy: the door goes on leading to it
+  {
+    const d = new Disk();
+    d.put('t/Master.forma', map('master', [node('n', 'x', { formaDoor: { file: 't/Broken.forma', id: 'broken' } }), node('m', '[[Broken]] [[Shut]]')]));
+    d.put('t/Broken.forma', 'no');
+    d.put('t/Shut.md', 'x'); d.shut.add('t/Shut.md');
+    assert.deepEqual(await copy(d, ['t'], ''), { made: ['t 1'], left: ['t/Broken.forma', 't/Shut.md'] });
+    assert.deepEqual(nodes(d, 't 1/Master.forma')[0].formaDoor, { file: 't/Broken.forma', id: 'broken' });
+  }
+
+  // ---- two spaces with one id (a copy made in Explorer): what names the other one goes on leading there
+  {
+    const d = new Disk();
+    const under = (id: string): Uint8Array => { const doc = readMap(map(id, [])); doc.sheets[0].rootTopic.formaTree = { parent: 'up', rank: 'a' }; return writeMap(doc, 'forma'); };
+    d.put('t/Rome.forma', map('rome-1', []));
+    d.put('Out/Rome.forma', map('rome-1', []));
+    d.put('t/Master.forma', map('master', [node('n', '[[Out/Rome#^rome-1]] [r](../Out/Rome.forma#^rome-1) [[Rome#^rome-1]] [s](./Rome.forma#^rome-1)', { formaDoor: { file: 'Out/Rome.forma', id: 'rome-1' } }), node('g', 'x', { formaDoor: { file: 'Gone.forma', id: 'rome-1' } })]));
+    for (const dir of ['t/a', 't/b']) { d.put(`${dir}/Up.forma`, map('up', [])); d.put(`${dir}/Sub.forma`, under('sub')); }
+    await copy(d, ['t'], '');
+    const [n, g] = nodes(d, 't 1/Master.forma'), rome = idOf(d, 't 1/Rome.forma');
+    assert.deepEqual(n.formaDoor, { file: 'Out/Rome.forma', id: 'rome-1' });
+    assert.deepEqual(g.formaDoor, { file: 't 1/Rome.forma', id: rome }, 'a door whose file has another name now: by its id');
+    assert.equal(n.title, `[[Out/Rome#^rome-1]] [r](../Out/Rome.forma#^rome-1) [[Rome#^${rome}]] [s](./Rome.forma#^${rome})`);
+    for (const dir of ['t 1/a', 't 1/b']) assert.equal((readMap(d.map.get(`${dir}/Sub.forma`)!.bytes).sheets[0].rootTopic.formaTree as { parent: string }).parent, idOf(d, `${dir}/Up.forma`), dir);
+    assert.notEqual(idOf(d, 't 1/a/Up.forma'), idOf(d, 't 1/b/Up.forma'));
+  }
+
   // ---- a note that is no UTF-8 is copied byte by byte, also when a link in it would change
   {
     const d = new Disk(), old = Uint8Array.from([0xc4, 0xe3, ...new TextEncoder().encode(' [x](./y.md)')]);

@@ -227,7 +227,7 @@ export class FileWork {
           const later = this.mover.follower();
           this.mover.forget();
           this.made = [];
-          this.other = back ? () => this.undelete({ ...done, before: done.before.map((w) => ({ ...w, path: later(w.path) })) }) : null;
+          this.other = back ? () => this.undelete(done, later) : null;
         }
         const words = deletedWords(done);
         if (words) this.say(words, UNDO_SHOWN, back ? { label: 'Undo', run: () => void this.undo() } : undefined);
@@ -246,8 +246,9 @@ export class FileWork {
     });
   }
 
-  private async undelete(done: Deleted): Promise<void> {
-    const { back, left } = await this.mover.turn(() => takeBack(done, this.binHost()));
+  /** ([later]: where a file is now. Asked once it is our turn: what was being typed may give a file its name just before.) */
+  private async undelete(done: Deleted, later: (path: string) => string): Promise<void> {
+    const { back, left } = await this.mover.turn(() => takeBack({ ...done, before: done.before.map((w) => ({ ...w, path: later(w.path) })) }, this.binHost()));
     this.say(backWords(back) || 'Nothing was taken back.');
     this.report(stayedWords(left, 'was not taken back'));
   }
@@ -276,7 +277,7 @@ export class FileWork {
         this.mover.forget();
         const later = this.mover.follower(); // (a copy whose title was changed since has another name)
         this.made = [];
-        this.other = () => this.uncopy(made.map((m) => ({ ...m, path: later(m.path) })));
+        this.other = () => this.uncopy(made, later);
         this.keepTarget(into);
         this.say(copiedWords(made, into), UNDO_SHOWN, { label: 'Undo', run: () => void this.undo() });
       }
@@ -286,9 +287,9 @@ export class FileWork {
   }
 
   /** The copies go again: into .trash, as something may have been written in them since. */
-  private async uncopy(made: readonly Found[]): Promise<void> {
-    const plan: DeletePlan = { goes: [...made], refused: [], inside: 0, hidden: 0, subpages: 0, pages: [] };
-    const { gone, left } = await this.mover.turn(() => deleteFiles(plan, false, this.binHost()));
+  private async uncopy(made: readonly Found[], later: (path: string) => string): Promise<void> {
+    const plan: DeletePlan = { goes: [], refused: [], inside: 0, hidden: 0, subpages: 0, pages: [] };
+    const { gone, left } = await this.mover.turn(() => deleteFiles({ ...plan, goes: made.map((m) => ({ ...m, path: later(m.path) })) }, false, this.binHost()));
     if (left.length === 0) await this.unmake(this.made.splice(0));
     this.say(gone.length > 0 ? `${gone.length === 1 ? 'The copy is' : 'The copies are'} in .trash` : 'Nothing was taken back.');
     this.report(stayedWords(left, 'was not taken back'));

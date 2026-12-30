@@ -515,17 +515,34 @@ await part('web app window: files deleted and copied', async () => {
   await toast('The copies are in .trash');
   same([await there('b/One.forma'), await there('b/Two.md'), await there('a/One.forma')], [false, false, true], 'app: Undo takes the copies away only');
 
-  // Into a folder made for it, and the copy gets another name by its title: Undo finds it, and takes the folder away.
-  await row('One').click();
-  await row('One').click({ button: 'right' });
+  // Into a folder made for it, and a title is being typed in the copy, which gives it another name: Undo finds it, and takes the folder away.
+  await row('Home').click();
+  await until(page, () => web.drawn().includes('H1'), null, 'app: beside the open space');
+  await page.keyboard.press('Control+n');
+  await until(page, () => document.querySelector('.fw-tab.is-front').title === 'Untitled.forma' && [...document.querySelectorAll('.fw-row')].some((r) => r.dataset.path === 'Untitled.forma'), null, 'app: a new page to copy');
+  const line = (path) => page.locator(`.fw-row[data-path="${path}"]`);
+  await line('Untitled.forma').click({ button: 'right' });
   await page.click('.fw-menu-item:has-text("Copy to")');
   await page.keyboard.type('c/d');
   await page.keyboard.press('Enter');
-  await toast('Copied to d: One.forma');
-  await page.evaluate(() => web.app.work.mover.renamed('c/d/One.forma', 'c/d/Won.forma'));
+  await toast('Copied to d: Untitled.forma');
   await page.keyboard.press('Control+z');
   await toast('The copy is in .trash');
-  await until(page, async () => !(await web.names()).includes('c') && (await web.names('.trash')).includes('Won.forma'), null, 'app: Undo of a copy with another name, in a new folder');
+  await until(page, async () => !(await web.names()).includes('c'), null, 'app: Ctrl+Z takes a copy back, and the folder made for it');
+  await line('Untitled.forma').click({ button: 'right' });
+  await page.click('.fw-menu-item:has-text("Copy to")');
+  await page.keyboard.type('c/d');
+  await page.keyboard.press('Enter');
+  await toast('Copied to d: Untitled.forma');
+  for (const p of ['c', 'c/d', 'c/d/Untitled.forma']) await line(p).click();
+  await until(page, () => web.app.pane.shown?.path === 'c/d/Untitled.forma', null, 'app: the copy is open');
+  await wait(300);
+  await page.mouse.dblclick(360, 126);
+  await editorOpen(page);
+  await page.keyboard.type('Won');
+  await page.locator('.fw-toast button').click();
+  await toast('The copy is in .trash');
+  await until(page, async () => !(await web.names()).includes('c') && (await web.names('.trash')).includes('Won.forma'), null, 'app: Undo of a copy whose title is being typed');
 
   // A folder, and back.
   await row('a').click({ button: 'right' });

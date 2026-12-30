@@ -8,8 +8,8 @@ import { newId } from '../edit';
 import type { PageFile } from '../pagetree';
 import { COPY_FOLDER, inFolder } from '../search/folder';
 import type { XmindDoc } from '../xmind';
-import { type LinkFormat, Paths, type Relink, relinkSheets, relinkText } from './links';
-import { type CopyGroup, type Found, type Move, type Refused } from './plan';
+import { decoded, type LinkFormat, Paths, type Relink, relinkSheets, relinkText } from './links';
+import { type CopyGroup, type Found, type Move, type Refused, dirOf } from './plan';
 
 export interface CopierHost {
   read(path: string): Promise<string>;
@@ -39,27 +39,46 @@ class CopyPaths extends Paths {
 class Ids {
   private readonly fresh = new Map<string, string>();
   private readonly to: ReadonlyMap<string, string>;
-  /** By the id from before: the file that has it. */
-  private readonly from = new Map<string, string>();
-  constructor(copies: readonly Move[], pages: readonly PageFile[]) {
+  private readonly from: ReadonlyMap<string, string>;
+  private readonly idAt: ReadonlyMap<string, string>;
+  /** The files with this id: two have the same after a copy made outside Forma. */
+  private readonly having = new Map<string, string[]>();
+  constructor(copies: readonly Move[], pages: readonly PageFile[], private readonly files: ReadonlySet<string>, private readonly links: Paths) {
     this.to = new Map(copies.map((m) => [m.from, m.to]));
+    this.from = new Map(copies.map((m) => [m.to, m.from]));
+    this.idAt = new Map(pages.flatMap((p) => (p.id ? [[p.path, p.id] as const] : [])));
     for (const m of copies) if (isPage(m)) this.fresh.set(m.from, newId());
-    for (const p of pages) if (p.id && this.fresh.has(p.path) && !this.from.has(p.id)) this.from.set(p.id, p.path);
+    for (const [path, id] of this.idAt) this.having.set(id, [...(this.having.get(id) ?? []), path]);
   }
   of = (path: string): string => this.fresh.get(path) ?? newId();
-  private now(id: string): string | undefined { const path = this.from.get(id); return path === undefined ? undefined : this.fresh.get(path); }
-  text(s: string): string { return s.includes('#^') ? s.replace(/#\^([\w-]+)/g, (whole, id: string) => { const now = this.now(id); return now === undefined ? whole : `#^${now}`; }) : s; }
-  sheets(v: unknown): unknown {
-    if (typeof v === 'string') return this.now(v) ?? this.text(v);
-    if (Array.isArray(v)) { v.forEach((x, i) => { v[i] = this.sheets(x); }); return v; }
+
+  /** The file that something in [near] means by an id alone: itself, one beside it, one that is copied along, any. */
+  private meant(id: string, near: string): string | undefined {
+    const all = this.having.get(id) ?? [];
+    return all.find((p) => p === near) ?? all.find((p) => dirOf(p) === dirOf(near)) ?? all.find((p) => this.fresh.has(p)) ?? all[0];
+  }
+  private now(id: string, near: string): string | undefined { const path = this.meant(id, near); return path === undefined ? undefined : this.fresh.get(path); }
+
+  /** [s], in the copy at [to], with its links' files as they are to be: the ids behind them. */
+  text(s: string, to: string): string {
+    if (!s.includes('#^')) return s;
+    const set = (whole: string, before: string, name: string, id: string): string => {
+      const there = name.trim() === '' ? null : this.links.find(decoded(name), to), copied = there === null ? undefined : this.from.get(there);
+      return copied !== undefined && this.idAt.get(copied) === id ? `${before}${name}#^${this.fresh.get(copied)}` : whole;
+    };
+    return s.replace(/(\[\[)([^[\]|#\n]*)#\^([\w-]+)/g, set).replace(/(\]\(<?)([^<>#\n]*?)#\^([\w-]+)/g, set);
+  }
+  sheets(v: unknown, from: string, to: string): unknown {
+    if (typeof v === 'string') return this.now(v, from) ?? this.text(v, to);
+    if (Array.isArray(v)) { v.forEach((x, i) => { v[i] = this.sheets(x, from, to); }); return v; }
     if (v === null || typeof v !== 'object') return v;
     const o = v as Record<string, unknown>;
-    for (const k of Object.keys(o)) if (k !== DOOR_KEY) o[k] = this.sheets(o[k]);
+    for (const k of Object.keys(o)) if (k !== DOOR_KEY) o[k] = this.sheets(o[k], from, to);
     const door = o[DOOR_KEY] as { file?: unknown; id?: unknown } | undefined;
     if (typeof door?.id === 'string') {
-      // (The file it names comes first: two files may have the same id.)
-      const path = this.fresh.has(String(door.file)) ? String(door.file) : this.from.get(door.id);
-      if (path !== undefined) { door.file = this.to.get(path); door.id = this.fresh.get(path); }
+      // (The file it names, while that is there; its id finds one that has another name now.)
+      const path = this.files.has(String(door.file)) ? String(door.file) : this.meant(door.id, from), id = path === undefined ? undefined : this.fresh.get(path);
+      if (id !== undefined) { door.file = this.to.get(path!); door.id = id; }
     }
     return v;
   }
@@ -70,9 +89,14 @@ const isPage = (m: Move): boolean => /\.forma$/i.test(m.from);
 /** Copies [groups] ([pages]: the Forma files with their ids): the copies that are there now (what is new in the folder they went into), and what was not copied and why. */
 export async function copyFiles(groups: readonly CopyGroup[], items: readonly Found[], pages: readonly PageFile[], format: LinkFormat, host: CopierHost): Promise<{ made: Found[]; left: Refused[] }> {
   const files = items.filter((i) => !i.dir && !inFolder(COPY_FOLDER, i.path) && !i.path.split('/').some((p) => p.startsWith('.'))).map((i) => i.path);
-  const copies = groups.flatMap((g) => g.files);
-  const r: Relink = { before: new Paths(files), after: new CopyPaths(files, copies), moves: copies, format };
-  const ids = new Ids(copies, pages);
+  const known = new Set(pages.map((p) => p.path)), texts = new Map<string, string>(), closed = new Map<string, string>();
+  for (const m of groups.flatMap((g) => g.files)) {
+    if (/\.md$/i.test(m.from)) await host.read(m.from).then((t) => { texts.set(m.from, t); }, (e: Error) => { closed.set(m.from, e.message); });
+  }
+  // (What cannot be read gets no copy: links and doors go on leading to the one that is there.)
+  const copies = groups.flatMap((g) => g.files).filter((m) => (isPage(m) ? known.has(m.from) : !closed.has(m.from)));
+  const after = new CopyPaths(files, copies), r: Relink = { before: new Paths(files), after, moves: copies, format };
+  const ids = new Ids(copies, pages, new Set(files), after);
   const made: Found[] = [], left: Refused[] = [];
   for (const g of groups) {
     let any = g.folders.length > 0;
@@ -86,12 +110,13 @@ export async function copyFiles(groups: readonly CopyGroup[], items: readonly Fo
     // (A page that was picked and its subpages: all or none. In a folder one that cannot be read keeps back no other.)
     const own = g.files.filter(isPage);
     for (const set of g.folders.length > 0 ? own.map((m) => [m]) : own.length > 0 ? [own] : []) {
-      const why = await host.pages(set, ids.of, (doc, from, to) => { relinkSheets(doc.sheets, from, to, r); ids.sheets(doc.sheets); }).catch((e: Error) => e.message);
+      const why = await host.pages(set, ids.of, (doc, from, to) => { relinkSheets(doc.sheets, from, to, r); ids.sheets(doc.sheets, from, to); }).catch((e: Error) => e.message);
       if (why === null) any = true; else for (const m of set) no(m.from, why);
     }
     for (const m of g.files.filter((f) => !isPage(f))) {
       try {
-        const text = /\.md$/i.test(m.from) ? await host.read(m.from) : '', now = ids.text(relinkText(text, m.from, m.to, r));
+        const why = closed.get(m.from), text = texts.get(m.from) ?? '', now = ids.text(relinkText(text, m.from, m.to, r), m.to);
+        if (why !== undefined) throw new Error(why);
         // (The very same bytes where nothing changes, or where the file is not in UTF-8: its letters would be lost.)
         if (now === text || text.includes('\uFFFD')) await host.copy(m.from, m.to); else await host.make(m.to, now);
         any = true;

@@ -18,6 +18,8 @@ export class Disk {
   left = Infinity;
   /** Renames that fail, by their file. */
   readonly stuck = new Set<string>();
+  /** Files that cannot be read. */
+  readonly shut = new Set<string>();
   change(): void { if (this.left <= 0) throw new Cut('no power'); this.left--; this.clock += 10; }
   put(path: string, data: string | Uint8Array): void { this.map.set(path, { bytes: typeof data === 'string' ? utf.encode(data) : data, at: ++this.clock }); }
   say(path: string): string { const f = this.map.get(path); if (!f) throw new Error(`no ${path}`); return text(f.bytes); }
@@ -42,7 +44,7 @@ export function filesOf(disk: Disk): Files & Required<Pick<Files, 'exclusive'>> 
   const turns = new Map<string, Promise<unknown>>();
   return {
     exists: async (p) => disk.items().some((i) => i.path === p),
-    read: async (p) => disk.say(p),
+    read: async (p) => { if (disk.shut.has(p)) throw new Error(`${p}: another program has it`); return disk.say(p); },
     write: async (p, d) => { disk.change(); disk.put(p, d); },
     mkdir: async (p) => { disk.folders.add(p); },
     readBytes: async (p) => { const f = disk.map.get(p); if (!f) throw new Error(`no ${p}`); return f.bytes; },
