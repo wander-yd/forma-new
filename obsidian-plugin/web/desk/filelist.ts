@@ -314,6 +314,9 @@ export class FileList {
     return this.list.querySelector<HTMLElement>(`.fw-row[data-path="${CSS.escape(path)}"]`);
   }
 
+  /** The keys are the list's: Ctrl+Z after something done from its menu is for the files, not for a Node. */
+  takeKeys(): void { this.list.focus({ preventScroll: true }); }
+
   /** The name of [path] is typed in its line, also when that line is still to come. */
   rename(path: string): void {
     if (!this.host.canMove || this.naming !== null) return;

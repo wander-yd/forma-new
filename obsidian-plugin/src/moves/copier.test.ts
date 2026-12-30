@@ -11,18 +11,20 @@ import { planCopy } from './plan';
 
 async function copy(d: Disk, picked: string[], into: string): Promise<{ made: string[]; left: string[] }> {
   const files = filesOf(d), stores = new MapStores(files, () => {}), items = d.items();
-  const pages = items.filter((i) => i.path.endsWith('.forma')).map((i): PageFile => pageFileOf(i.path, pageInfoOf(readMap(d.map.get(i.path)!.bytes).sheets[0].rootTopic)));
+  const pages = items.filter((i) => i.path.endsWith('.forma')).flatMap((i): PageFile[] => {
+    try { return [pageFileOf(i.path, pageInfoOf(readMap(d.map.get(i.path)!.bytes).sheets[0].rootTopic))]; } catch { return []; }
+  });
   const plan = planCopy(picked, into, items, pages), said: string[] = [];
   const marks = new PageMarks({
     stores, notice: (m) => said.push(m),
     made: { create: async (p, b) => { if (await files.exists(p)) throw new Error('there'); await files.writeBytes(p, b); }, discard: async (p) => { d.map.delete(p); } },
   });
-  const done = await copyFiles(plan.groups, items, 'shortest', {
+  const done = await copyFiles(plan.groups, items, pages, 'shortest', {
     read: files.read,
     make: async (p, t) => { assert.ok(!d.map.has(p)); await files.write(p, t); },
     copy: async (from, to) => { assert.ok(!d.map.has(to)); if (d.stuck.has(from)) throw new Error('another program has it'); d.put(to, d.map.get(from)!.bytes); },
     mkdir: files.mkdir,
-    pages: async (list, relink) => ((await marks.copy({ files: [...list], top: null, others: [] }, relink)) ? null : said.join()),
+    pages: async (list, fresh, relink) => ((await marks.copy({ files: [...list], top: null, others: [], fresh }, relink)) ? null : said.splice(0).join()),
   });
   return { made: done.made.map((m) => m.path), left: [...plan.refused, ...done.left].map((l) => l.path) };
 }
@@ -71,8 +73,39 @@ void (async () => {
     const sub = readMap(map('sub', []));
     sub.sheets[0].rootTopic.formaTree = { parent: 'up', rank: 'a' };
     d.put('Sub.forma', writeMap(sub, 'forma'));
-    assert.deepEqual(await copy(d, ['Up.forma', 'Sub.forma'], 'c'), { made: ['c/Up.forma', 'c/Sub.forma'], left: [] });
+    assert.deepEqual(await copy(d, ['Sub.forma', 'Up.forma'], 'c'), { made: ['c/Up.forma', 'c/Sub.forma'], left: [] }, 'whichever was picked first');
     assert.equal((readMap(d.map.get('c/Sub.forma')!.bytes).sheets[0].rootTopic.formaTree as { parent: string }).parent, idOf(d, 'c/Up.forma'));
+  }
+
+  // ---- spaces that lead to each other by their ids: the copies do, and a note with such a link; one that cannot be read keeps back no other
+  {
+    const d = new Disk();
+    d.put('t/Master.forma', map('master', [node('n', 'Rome', { formaDoor: { file: 't/Rome.forma', id: 'rome-1' } }), node('o', 'Out', { formaDoor: { file: 'Out.forma', id: 'out' } }), node('l', '[[Rome#^rome-1|x]] [[Rome.forma#^n]] [[Out#^out]]')]));
+    d.put('t/Rome.forma', map('rome-1', []));
+    d.put('t/Broken.forma', 'no');
+    d.put('t/Note.md', '[[Rome.forma#^rome-1]]');
+    d.put('Out.forma', map('out', []));
+    d.put('Forma search copies/t/Rome.md', 'copy');
+    assert.deepEqual(await copy(d, ['t'], ''), { made: ['t 1'], left: ['t/Broken.forma'] });
+    const rome = idOf(d, 't 1/Rome.forma'), [n, o, l] = nodes(d, 't 1/Master.forma');
+    assert.notEqual(rome, 'rome-1');
+    assert.deepEqual([n.formaDoor, o.formaDoor], [{ file: 't 1/Rome.forma', id: rome }, { file: 'Out.forma', id: 'out' }]);
+    assert.equal(l.title, `[[Rome#^${rome}|x]] [[Rome.forma#^n]] [[Out#^out]]`);
+    assert.equal(d.say('t 1/Note.md'), `[[Rome.forma#^${rome}]]`);
+    // Under another name: found by the name of the space, not by that of its search copy.
+    d.put('b/Rome.forma', map('b', []));
+    d.put('t/To.md', '[[Rome]]');
+    await copy(d, ['t/To.md', 't/Rome.forma'], 'b');
+    assert.match(d.say('b/To.md'), /Rome 1/);
+  }
+
+  // ---- a note that is no UTF-8 is copied byte by byte, also when a link in it would change
+  {
+    const d = new Disk(), old = Uint8Array.from([0xc4, 0xe3, ...new TextEncoder().encode(' [x](./y.md)')]);
+    d.put('a/Old.md', old);
+    d.put('a/y.md', 'y');
+    await copy(d, ['a/Old.md'], '');
+    assert.deepEqual(d.map.get('Old.md')!.bytes, old);
   }
 
   // ---- what is not copied is said

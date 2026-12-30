@@ -150,7 +150,10 @@ export function planCopy(picked: readonly string[], into: string, items: readonl
   const groups: CopyGroup[] = [], refused: Refused[] = [], going = new Set<string>();
   const own = notInto(into);
   if (own !== null) return { groups, refused: picked.map((path) => ({ path, why: own })) };
-  for (const path of new Set(picked)) {
+  // (An upper page before its subpages, wherever they stand in the list.)
+  const withKids = (path: string): string[] => (pages.some((f) => f.path === path) ? pageWithSubpages(treeOfFolder([...pages], dirOf(path)), path) : [path]);
+  const asked = [...new Set(picked)].map((path) => ({ path, kids: withKids(path) })).sort((a, b) => b.kids.length - a.kids.length);
+  for (const { path, kids } of asked) {
     if (going.has(path) || picked.some((f) => by.get(f)?.dir && path.startsWith(`${f}/`))) continue;
     const item = by.get(path);
     const why = !item ? 'it is not there any more' : item.dir && (into === path || into.startsWith(`${path}/`)) ? 'a folder cannot go into itself'
@@ -163,8 +166,7 @@ export function planCopy(picked: readonly string[], into: string, items: readonl
       groups.push({ tops: [{ path: to, dir: true }], files: inside.filter((i) => !i.dir).map((i) => ({ from: i.path, to: at(i), dir: false })), folders: [to, ...inside.filter((i) => i.dir).map(at)] });
       continue;
     }
-    const all = pages.some((f) => f.path === path) ? pageWithSubpages(treeOfFolder([...pages], dirOf(path)), path).filter((p) => !going.has(p)) : [path];
-    for (const p of all) {
+    for (const p of kids.filter((k) => !going.has(k))) {
       going.add(p);
       const to = names.take(into, nameOf(p));
       const file: Move = { from: p, to, dir: false };

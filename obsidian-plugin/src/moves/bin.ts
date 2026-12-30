@@ -20,8 +20,11 @@ export interface DeletePlan {
   pages: readonly PageFile[];
 }
 
+/** A place as it was before; [under]: its upper page is that file, which went. */
+export type PlaceBefore = TreeWrite & { under: string | null };
+
 /** What the pages that stay write when [gone] went (the subpages of each take its place, one level up), and what they had before. */
-export function placesWithout(gone: readonly string[], pages: readonly PageFile[]): { after: TreeWrite[]; before: TreeWrite[] } {
+export function placesWithout(gone: readonly string[], pages: readonly PageFile[]): { after: TreeWrite[]; before: PlaceBefore[] } {
   let now = [...pages];
   const written = new Set<string>();
   for (const path of gone) {
@@ -31,7 +34,8 @@ export function placesWithout(gone: readonly string[], pages: readonly PageFile[
   }
   const mark = (files: readonly PageFile[]) => files.filter((f) => written.has(f.path) && !gone.includes(f.path)).map((f): TreeWrite => ({ path: f.path, mark: f.tree }));
   const after = mark(now);
-  return { after, before: mark(pages).filter((b) => after.some((a) => a.path === b.path)) };
+  const under = (w: TreeWrite): string | null => gone.find((g) => dirOf(g) === dirOf(w.path) && w.mark?.parent !== undefined && pages.some((p) => p.path === g && p.id === w.mark!.parent)) ?? null;
+  return { after, before: mark(pages).filter((b) => after.some((a) => a.path === b.path)).map((b) => ({ ...b, under: under(b) })) };
 }
 
 /** What deleting [picked] does. [shown]: whether the list shows that file; [pages]: the Forma files with their places in the page list. */
@@ -62,7 +66,7 @@ export interface BinHost {
   /** It went: whoever knows files by their path is told. */
   gone(g: Found): void;
   /** It is there again. */
-  back(g: Found): void;
+  back(g: Found): void | Promise<void>;
   /** Writes places in the page list. */
   places(writes: TreeWrite[]): Promise<unknown>;
 }
@@ -75,7 +79,7 @@ export interface Deleted {
   /** The computer's bin was asked and did not take them all, so those are in .trash. */
   instead: boolean;
   /** The places of the pages that stay, as they were. */
-  before: TreeWrite[];
+  before: PlaceBefore[];
 }
 
 /** Deletes what [plan] says. [system]: to the computer's recycle bin where it takes them. */
@@ -87,6 +91,7 @@ export async function deleteFiles(plan: DeletePlan, system: boolean, host: BinHo
         let kept: string | null = null;
         if (!system || !(await host.recycle(g.path))) {
           kept = await host.toTrash(g.path);
+          if (kept === null) { host.gone(g); throw new Error('it is not there any more'); }
           if (system) out.instead = true;
         }
         out.gone.push({ ...g, kept });
@@ -112,13 +117,14 @@ export async function takeBack(d: Deleted, host: BinHost): Promise<{ back: Found
     try {
       await host.hold(path, async () => { await host.putBack(kept, path); });
       back.push({ path, dir });
-      host.back({ path, dir });
+      await host.back({ path, dir });
     } catch (e) {
       left.push({ path, why: (e as Error).message });
     }
   }
   const before: TreeWrite[] = [];
-  if (left.length === 0) for (const w of d.before) if (await host.exists(w.path)) before.push(w);
+  // (A subpage goes under its page again when that is back, whatever else is not.)
+  for (const { under, ...w } of d.before) if ((under === null ? left.length === 0 : back.some((b) => b.path === under)) && (await host.exists(w.path))) before.push(w);
   if (before.length > 0) await host.places(before);
   return { back, left };
 }

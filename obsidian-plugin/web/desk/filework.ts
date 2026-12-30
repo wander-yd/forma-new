@@ -37,7 +37,7 @@ export interface FileWorkHost {
   moved(m: Move): void;
   /** A file or folder went (deleted), or is there again (that taken back). */
   gone(g: Found): void;
-  back(g: Found): void;
+  back(g: Found): Promise<void>;
   /** Does the list show this file? */
   shown(path: string): boolean;
   /** The list is read again. */
@@ -223,7 +223,12 @@ export class FileWork {
         left.push(...done.left);
         any = done.gone.length > 0;
         const back = done.gone.some((g) => g.kept !== null);
-        if (any) { this.mover.forget(); this.other = back ? () => this.undelete(done) : null; }
+        if (any) {
+          const later = this.mover.follower();
+          this.mover.forget();
+          this.made = [];
+          this.other = back ? () => this.undelete({ ...done, before: done.before.map((w) => ({ ...w, path: later(w.path) })) }) : null;
+        }
         const words = deletedWords(done);
         if (words) this.say(words, UNDO_SHOWN, back ? { label: 'Undo', run: () => void this.undo() } : undefined);
       }
@@ -255,21 +260,23 @@ export class FileWork {
     await this.told(async () => {
       const { files } = this.host, left: Refused[] = [];
       await this.mover.turn(async () => {
-        const items = await this.everything(), plan = planCopy(paths.map(now), now(into), items, await this.host.pages());
+        const items = await this.everything(), pages = await this.host.pages(), plan = planCopy(paths.map(now), now(into), items, pages);
         left.push(...plan.refused);
-        const done = await copyFiles(plan.groups, items, (await this.rules()).format, {
+        const done = await copyFiles(plan.groups, items, pages, (await this.rules()).format, {
           read: (path) => files.read(path),
           make: async (path, text) => { if (await files.exists(path)) throw new Error('there is already something at its new place'); await files.write(path, text); },
           copy: (from, to) => files.copy(from, to),
           mkdir: (path) => files.mkdir(path),
-          pages: async (pages, relink) => { const said: string[] = []; return (await this.pageMarks(said).copy({ files: [...pages], top: null, others: [] }, relink)) ? null : said.join(' ') || 'it could not be copied'; },
+          pages: async (list, fresh, relink) => { const said: string[] = []; return (await this.pageMarks(said).copy({ files: [...list], top: null, others: [], fresh }, relink)) ? null : said.join(' ') || 'it could not be copied'; },
         });
         ({ made } = done);
         left.push(...done.left);
       });
       if (made.length > 0) {
         this.mover.forget();
-        this.other = () => this.uncopy(made);
+        const later = this.mover.follower(); // (a copy whose title was changed since has another name)
+        this.made = [];
+        this.other = () => this.uncopy(made.map((m) => ({ ...m, path: later(m.path) })));
         this.keepTarget(into);
         this.say(copiedWords(made, into), UNDO_SHOWN, { label: 'Undo', run: () => void this.undo() });
       }
@@ -282,6 +289,7 @@ export class FileWork {
   private async uncopy(made: readonly Found[]): Promise<void> {
     const plan: DeletePlan = { goes: [...made], refused: [], inside: 0, hidden: 0, subpages: 0, pages: [] };
     const { gone, left } = await this.mover.turn(() => deleteFiles(plan, false, this.binHost()));
+    if (left.length === 0) await this.unmake(this.made.splice(0));
     this.say(gone.length > 0 ? `${gone.length === 1 ? 'The copy is' : 'The copies are'} in .trash` : 'Nothing was taken back.');
     this.report(stayedWords(left, 'was not taken back'));
   }

@@ -14,7 +14,7 @@ pub fn recycle(_path: &Path) -> Result<bool, String> {
 #[cfg(windows)]
 pub fn recycle(path: &Path) -> Result<bool, String> {
     // (The object lives in a thread of its own, in the way it wants; a thread of the app may be set up in another.)
-    let Some(path) = on_drive(path) else { return Ok(false) };
+    let Some(path) = on_drive(path).filter(|p| fits(Path::new(p))) else { return Ok(false) };
     std::thread::spawn(move || object::recycle(&path)).join().map_err(|_| "The recycle bin did not answer".to_string())?
 }
 
@@ -24,6 +24,25 @@ fn on_drive(path: &Path) -> Option<String> {
     path.to_str()?;
     let text = crate::plain(path);
     matches!(text.as_bytes(), [letter, b':', b'\\', ..] if letter.is_ascii_alphabetic()).then_some(text)
+}
+
+/// The shell of Windows knows no path of 260 letters or more, though the disk does.
+#[cfg_attr(not(windows), allow(dead_code))]
+const LONGEST: usize = 259;
+
+/// Is every path in `path` short enough for the shell?
+#[cfg_attr(not(windows), allow(dead_code))]
+fn fits(path: &Path) -> bool {
+    let short = |p: &Path| p.to_string_lossy().encode_utf16().count() <= LONGEST;
+    // (Read by the long form, which has no such limit.)
+    fn within(dir: &Path, room: usize) -> bool {
+        std::fs::read_dir(dir).into_iter().flatten().flatten().all(|e| {
+            let name = e.file_name().to_string_lossy().encode_utf16().count() + 1;
+            name <= room && (!e.file_type().is_ok_and(|t| t.is_dir()) || within(&e.path(), room - name))
+        })
+    }
+    let long = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    short(path) && within(&long, LONGEST - path.to_string_lossy().encode_utf16().count())
 }
 
 #[cfg(windows)]
@@ -111,6 +130,20 @@ mod tests {
     fn only_a_drive_with_a_letter() {
         assert_eq!(on_drive(Path::new(r"\\?\C:\Notes\旅行.forma")).as_deref(), Some(r"C:\Notes\旅行.forma"));
         for other in [r"\\?\UNC\server\Notes", r"\\server\Notes", "Notes", ""] { assert_eq!(on_drive(Path::new(other)), None); }
+    }
+
+    #[test]
+    fn a_path_that_is_too_long() {
+        let dir = tempfile::tempdir().unwrap();
+        let top = dir.path().canonicalize().unwrap().join("Long");
+        let deep = top.join("a".repeat(120)).join("b".repeat(120));
+        std::fs::create_dir_all(&deep).unwrap();
+        assert_eq!(fits(&top), deep.to_string_lossy().encode_utf16().count() <= LONGEST);
+        std::fs::write(deep.join("c".repeat(60)), "x").unwrap();
+        assert!(!fits(&top));
+        assert!(fits(dir.path().canonicalize().unwrap().parent().unwrap().join("nothing").as_path()));
+        assert_eq!(recycle(&top), Ok(false));
+        assert!(top.exists());
     }
 
     /// On Windows it is really in the bin (which is not looked into: the test leaves one small file there).

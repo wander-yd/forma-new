@@ -13,7 +13,7 @@ function host(d: Disk, takes: (path: string) => boolean = () => false): BinHost 
   return {
     heard, written,
     recycle: async (path) => { if (d.stuck.has(path)) throw new Error('another program has it'); if (takes(path)) d.rename(path, `bin of the computer ${heard.length}`); return takes(path); },
-    toTrash: async (path) => { for (let n = 0; ; n++) { const to = `.trash/${path.slice(path.lastIndexOf('/') + 1)}${n || ''}`; if (!d.items().some((i) => i.path === to)) { d.rename(path, to); return to; } } },
+    toTrash: async (path) => { if (!d.items().some((i) => i.path === path)) return null; for (let n = 0; ; n++) { const to = `.trash/${path.slice(path.lastIndexOf('/') + 1)}${n || ''}`; if (!d.items().some((i) => i.path === to)) { d.rename(path, to); return to; } } },
     putBack: async (kept, path) => d.rename(kept, path),
     hold: async (_p, work) => work(),
     exists: async (path) => d.items().some((i) => i.path === path),
@@ -80,6 +80,18 @@ void (async () => {
     await deleteFiles(planDelete(['n/Up.forma'], e.items(), pages), false, k);
     assert.deepEqual(k.written, []);
     assert.deepEqual(placesWithout(['n/Last.forma'], pages), { after: [], before: [] });
+  }
+
+  // ---- something else cannot come back: the page that does gets its subpages; what went meanwhile is no deleted file
+  {
+    const pages = [page('Up.forma', 'up', { rank: 'a' }), page('Sub.forma', 'sub', { parent: 'up', rank: 'a' })];
+    const d = disk('Up.forma', 'Sub.forma', 'x.md', 'y.md'), h = host(d), plan = planDelete(['Up.forma', 'x.md', 'y.md'], d.items(), pages);
+    d.map.delete('y.md');
+    const done = await deleteFiles(plan, false, h);
+    assert.deepEqual([done.gone.map((g) => g.path), done.left], [['Up.forma', 'x.md'], [{ path: 'y.md', why: 'it is not there any more' }]]);
+    d.put('x.md', 'new');
+    await takeBack(done, h);
+    assert.deepEqual(h.written[1], [{ path: 'Sub.forma', mark: { parent: 'up', rank: 'a' } }]);
   }
 
   assert.equal(copiedWords([{ path: 'b/x.md', dir: false }], 'b'), 'Copied to b: x.md');

@@ -5,7 +5,7 @@ import { newFormaPage, readMap, writeMap } from '../forma';
 import { type RawTopic, detachedOf } from '../xmind';
 import type { FoundFile } from './mover';
 
-const utf = new TextEncoder();
+export const utf = new TextEncoder();
 export const text = (b: Uint8Array): string => new TextDecoder().decode(b);
 class Cut extends Error {}
 

@@ -515,6 +515,29 @@ await part('web app window: files deleted and copied', async () => {
   await toast('The copies are in .trash');
   same([await there('b/One.forma'), await there('b/Two.md'), await there('a/One.forma')], [false, false, true], 'app: Undo takes the copies away only');
 
+  // Into a folder made for it, and the copy gets another name by its title: Undo finds it, and takes the folder away.
+  await row('One').click();
+  await row('One').click({ button: 'right' });
+  await page.click('.fw-menu-item:has-text("Copy to")');
+  await page.keyboard.type('c/d');
+  await page.keyboard.press('Enter');
+  await toast('Copied to d: One.forma');
+  await page.evaluate(() => web.app.work.mover.renamed('c/d/One.forma', 'c/d/Won.forma'));
+  await page.keyboard.press('Control+z');
+  await toast('The copy is in .trash');
+  await until(page, async () => !(await web.names()).includes('c') && (await web.names('.trash')).includes('Won.forma'), null, 'app: Undo of a copy with another name, in a new folder');
+
+  // A folder, and back.
+  await row('a').click({ button: 'right' });
+  await page.click('.fw-menu-item:has-text("Delete")');
+  await asked();
+  await page.click('.fw-ask button:has-text("Delete")');
+  await toast('Deleted a');
+  await page.locator('.fw-toast button').click();
+  await toast('a is back');
+  same(await page.evaluate(() => web.names('a')), ['One.forma', 'Two.md', 'pic.png'], 'app: a folder is back with everything in it');
+  await until(page, () => [...document.querySelectorAll('.fw-row')].some((r) => r.dataset.path === 'a'), null, 'app: and in the list');
+
   // The computer's bin: a folder with everything in it; one that takes none from here.
   await page.evaluate(() => { web.bin(true); return web.put('.obsidian/app.json', '{"promptDelete":false}'); });
   await page.keyboard.press('Escape');

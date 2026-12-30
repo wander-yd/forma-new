@@ -181,7 +181,7 @@ export class DeskApp extends WebApp {
       settle: () => { if (here()) this.settleScreens(); },
       moved: (m) => this.movedHere(m, stores(), vault, here()),
       gone: (g) => this.goneHere(g, stores(), vault, here()),
-      back: (g) => void this.backHere(g, files, vault),
+      back: (g) => this.backHere(g, files, vault, stores()),
       shown: (path) => this.fileList.shows(path),
       rescan: () => { if (here()) void this.scan(); },
       say: (message, ms, act) => { if (here()) this.notice(message, ms, act); },
@@ -225,9 +225,12 @@ export class DeskApp extends WebApp {
   private deleting = false;
 
   /** What was deleted is there again: a space that shows a note or a picture of it has that again. */
-  private async backHere({ path, dir }: { path: string; dir: boolean }, files: ShellFiles, vault: WebVault): Promise<void> {
-    const folders = dir ? (await files.walk(true).catch(() => ({ items: [] as Item[] }))).items.filter((i) => i.dir && movedPath(i.path, path, path) !== null).map((i) => i.path) : [dirOf(path)];
-    for (const f of folders) await vault.refresh(f).catch(() => {});
+  private async backHere({ path, dir }: { path: string; dir: boolean }, files: ShellFiles, vault: WebVault, stores: MapStores): Promise<void> {
+    const { items } = dir ? await files.walk(false).catch(() => ({ items: [] as Item[] })) : { items: [{ path, dir }] };
+    const there = items.filter((i) => movedPath(i.path, path, path) !== null);
+    for (const f of dir ? there.filter((i) => i.dir).map((i) => i.path) : [dirOf(path)]) await vault.refresh(f).catch(() => {});
+    // (The list may have been read in between, and then the vault knows them already and says nothing.)
+    for (const i of there) if (!i.dir && extOf(i.path) === 'md') stores.changedOutside(i.path);
   }
 
   /** The file or folder [from] is [to] now: its tabs, and what this device keeps for it, go along. */
@@ -652,12 +655,13 @@ export class DeskApp extends WebApp {
       items.push({ title: 'Open with default app', icon: 'external-link', onClick: () => void this.openOutside(on.path) });
     }
     const goes = this.work ? picked.filter((p) => !isSystem(p)) : [];
+    const act = (does: () => void) => (): void => { this.fileList.takeKeys(); does(); }; // (a dialog gives the keys back to where they were)
     if (goes.length > 0) {
       if (items.length > 0) items.push({ separator: true });
       if (picked.length === 1) items.push({ title: 'Rename', icon: 'pencil', hint: 'F2', onClick: () => this.fileList.rename(now(on.path)) });
-      items.push({ title: goes.length === 1 ? 'Move to…' : `Move ${goes.length} to…`, icon: 'folder-input', onClick: () => this.work?.moveTo(goes.map(now), [...this.byPath.values()]) });
-      items.push({ title: 'Copy to…', icon: 'copy', onClick: () => this.work?.moveTo(goes.map(now), [...this.byPath.values()], true) });
-      items.push({ title: goes.length === 1 ? DELETE.title : `Delete ${goes.length}`, icon: DELETE.icon, hint: 'Delete', onClick: () => void this.work?.remove(goes.map(now)) });
+      items.push({ title: goes.length === 1 ? 'Move to…' : `Move ${goes.length} to…`, icon: 'folder-input', onClick: act(() => this.work?.moveTo(goes.map(now), [...this.byPath.values()])) });
+      items.push({ title: 'Copy to…', icon: 'copy', onClick: act(() => this.work?.moveTo(goes.map(now), [...this.byPath.values()], true)) });
+      items.push({ title: goes.length === 1 ? DELETE.title : `Delete ${goes.length}`, icon: DELETE.icon, hint: 'Delete', onClick: act(() => void this.work?.remove(goes.map(now))) });
     }
     if (picked.length === 1 && files.showInFolder) {
       items.push({ title: 'Show in folder', icon: 'folder-open', onClick: () => void files.showInFolder!(now(on.path)).catch((e: Error) => this.notice(e.message)) });

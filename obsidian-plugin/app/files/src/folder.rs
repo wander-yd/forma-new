@@ -393,7 +393,10 @@ impl Folder {
             return Err(format!("There is already something at {to}"));
         }
         let part = new.with_file_name(format!("{TEMP}{}.tmp", uuid::Uuid::new_v4()));
-        let done = busy(|| whole(&old, &part)).and_then(|()| busy(|| move_to(&part, &new)));
+        let done = busy(|| {
+            let _ = fs::remove_file(&part); // (what a try before this one left)
+            whole(&old, &part)
+        }).and_then(|()| busy(|| move_to(&part, &new)));
         if done.is_err() {
             let _ = fs::remove_file(&part);
         }

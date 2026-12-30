@@ -9,7 +9,7 @@ import { noteText } from '../note/model';
 import { detachedOf } from '../xmind';
 import { type Ask, type Links, MANY, Mover, type MoverHost } from './mover';
 import { type Move, planMove, planRename } from './plan';
-import { Disk, filesOf, map, node, nodes, text } from './disk.samples';
+import { Disk, filesOf, map, node, nodes, text, utf } from './disk.samples';
 
 /** The app: open maps, and the mover. Another one on the same disk is the app started again. */
 class App {

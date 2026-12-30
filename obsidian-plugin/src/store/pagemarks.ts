@@ -36,7 +36,11 @@ export interface PageMarksDeps {
 /** What a move or a copy of pages does (pagelist.ts pastePlan): the files, the page's place where it lands, the places written there first. */
 export interface PagesMove { files: FileMove[]; along: FileMove[]; top: TreeMark; others: TreeWrite[] }
 /** A copy where the list was not asked for a place ([top] null): the pages keep their own. */
-export type PagesCopy = Omit<PagesMove, 'top' | 'along'> & { along?: FileMove[]; top: TreeMark | null };
+export type PagesCopy = Omit<PagesMove, 'top' | 'along'> & {
+  along?: FileMove[]; top: TreeMark | null;
+  /** The new id for the copy of the file at [from] (one from newId when left out). */
+  fresh?(from: string): string;
+};
 
 const plainMark = (m: TreeMark): TreeMark => (m.parent ? { parent: m.parent, rank: m.rank } : { rank: m.rank });
 
@@ -171,7 +175,7 @@ export class PageMarks {
         this.d.stores.release(store);
       }
     }
-    const fresh = docs.map(() => (this.d.newId ?? newId)());
+    const fresh = docs.map((d) => m.fresh?.(d.from) ?? (this.d.newId ?? newId)());
     const ids = new Map<string, string>();
     docs.forEach((d, i) => { const id = d.doc.sheets[0].rootTopic.id; if (!ids.has(id)) ids.set(id, fresh[i]); });
     docs.forEach((d, i) => copyPage(d.doc, d.to, fresh[i], i === 0 ? m.top : null, (id) => ids.get(id)));
