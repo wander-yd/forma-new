@@ -3,7 +3,7 @@
 // it and its saves have finished. No page, no Obsidian, no timers (FS14).
 
 import { readMap } from '../forma';
-import type { RawSheet } from '../xmind';
+import type { RawSheet, XmindDoc } from '../xmind';
 import { speed } from '../core/speedlog';
 import type { Files } from '../core/files';
 import { FileSaver } from './filesaver';
@@ -334,6 +334,23 @@ export class MapStores {
       store.follow(change);
       await store.idle();
       return store.saver.failures === failed;
+    } finally {
+      this.release(store);
+    }
+  }
+
+  /**
+   * The map at [from] is the one at [into] before it was moved there, changed on a device that had not heard of that: it is
+   * merged into that one, and goes to the trash. [change]: its links, as they are to be at the new place. 'later': not
+   * now (something is typed in it, or it could not be saved); 'cannot': it is only looked at (a conflict copy).
+   */
+  async takeMoved(from: string, into: string, change: (doc: XmindDoc) => void): Promise<'taken' | 'later' | 'cannot'> {
+    const store = await this.open(into, true);
+    try {
+      if (!(store.saver instanceof FileSaver)) return 'cannot';
+      store.saver.takeInMoved(from, () => this.free(from), change);
+      await store.idle();
+      return (await this.files.exists(from)) ? 'later' : 'taken';
     } finally {
       this.release(store);
     }

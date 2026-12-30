@@ -43,6 +43,7 @@ export const reversed = (moves: readonly Move[]): Move[] => [...moves].reverse()
 
 /** Syncthing's name for a file that is on its way here. */
 const COMING = /^(?:~syncthing~|\.syncthing\.)(.+)\.tmp$/;
+export const coming = (path: string): boolean => COMING.test(nameOf(path));
 
 /** Why the file or folder [path] stays where it is, whatever is asked; null when it may go. */
 export function mayNotGo(path: string, items: readonly Found[]): string | null {

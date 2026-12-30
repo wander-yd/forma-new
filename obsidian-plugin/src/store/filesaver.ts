@@ -223,6 +223,15 @@ export class FileSaver implements Saver {
     });
   }
 
+  /** The file at [other] is this map at the place it was moved from, changed there on another device: as takeInOld ([change]: its links, for here), but not while something is typed. */
+  takeInMoved(other: string, free: () => boolean, change: (doc: XmindDoc) => void): void {
+    if (this.closed) return;
+    this.inQueue(async () => {
+      await this.look();
+      await this.incoming.copy(other, free, change);
+    });
+  }
+
   /** The file came back after a delete (Syncthing may replace a file by deleting it and making it again). */
   reopen(): void {
     this.closed = false;

@@ -670,6 +670,48 @@ await part('web app window: files from outside', async () => {
   await fs.rm(outside, { recursive: true });
 });
 
+await part('web app window: a moved space comes back', async () => {
+  // The other device had not heard of the move: Syncthing brings the space back to its old place, with what was changed there.
+  const page = await open(false);
+  await page.clock.install(); // (the app waits two minutes for Syncthing to finish)
+  await page.reload();
+  await page.waitForFunction(() => 'web' in window);
+  const week = await page.evaluate(async () => {
+    const week = web.withChild(web.sample(['W1']), 'W2');
+    await web.put('Plans/Week.forma', week);
+    await web.put('Plans/note.md', 'one');
+    await web.put('Done/x.md', 'x');
+    return week;
+  });
+  await page.evaluate((s) => web.startDesk(s, true), standIn);
+  await page.click('.fw-open-btn');
+  const line = (path) => page.locator(`.fw-row[data-path="${path}"]`);
+  await line('Plans').click();
+  await line('Plans/Week.forma').click();
+  await until(page, () => web.drawn().includes('W2'), null, 'app: the space is open');
+  await line('Plans/note.md').click({ modifiers: ['Control'] });
+  await page.keyboard.press('Control+x');
+  await line('Done').click();
+  await page.keyboard.press('Control+v');
+  await until(page, async () => (await web.names('Done')).join() === 'Week.forma,note.md,x.md', null, 'app: two files moved');
+  await page.evaluate(async (week) => {
+    await web.put('Plans/Week.forma', web.withChild(week, 'from the phone'));
+    await web.put('Plans/note.md', 'one');
+    window.dispatchEvent(new Event('focus'));
+  }, week);
+  await until(page, () => !!document.querySelector('.fw-row[data-path="Plans/Week.forma"]'), null, 'app: it is there again');
+  await page.clock.fastForward(60_000);
+  await wait(300);
+  ok(await page.evaluate(() => web.exists('Plans/Week.forma')), 'app: not looked at before Syncthing had time');
+  for (let i = 0; i < 4; i++) { await page.clock.fastForward(40_000); await wait(150); }
+  await until(page, () => web.drawn().includes('from the phone') && web.drawn().includes('W2'), null, 'app: the open tab shows what came');
+  await until(page, async () => (await web.names('Plans')).join() === 'note.md' && web.tree(await web.get('Done/Week.forma')).includes('from the phone'), null, 'app: one space is left, at the new place');
+  ok(await page.evaluate(async () => (await web.names('.trash')).includes('Week.forma')), 'app: the old one is in the trash');
+  await until(page, () => !document.querySelector('.fw-row[data-path="Plans/Week.forma"]'), null, 'app: and out of the list');
+  await until(page, () => /note\.md is in "Plans" again.*The two are the same/.test(document.querySelector('.fw-toast')?.textContent ?? ''), null, 'app: a note that is at both places stays there, and that is said');
+  await page.close();
+});
+
 await part('web app window: folders, and a move cut off', async () => {
   const page = await open(false);
   await page.evaluate(async () => {

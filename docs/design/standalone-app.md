@@ -1,6 +1,6 @@
 # Forma 自己的 app（Windows，之后 Android）
 
-**状态（2026-12-26）：A0（保存）在插件里（PR 550）；A1（Windows 试用版）已合并（第 14 节）；A2（窗口：文件列表、分页、Quick switch、大纲、命令、快捷键，第 15 节）做好了。A3（管理文件，第 16 节）分成五个 PR：A3a（插件跟得上外面的改名）、A3b（app 里改名、移动）、A3c（删除、Copy to…）和 A3d（从电脑拖进来、Copy file、网址标题、找回附件）做好了，还有一个。之后的都还没开始。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节），文件列表要能一次选几个、搬走、显示全部文件也是（第 13 节）。
+**状态（2026-12-26）：A0（保存）在插件里（PR 550）；A1（Windows 试用版）已合并（第 14 节）；A2（窗口：文件列表、分页、Quick switch、大纲、命令、快捷键，第 15 节）做好了。A3（管理文件，第 16 节）分成五个 PR，都做好了：A3a（插件跟得上外面的改名）、A3b（app 里改名、移动）、A3c（删除、Copy to…）、A3d（从电脑拖进来、Copy file、网址标题、找回附件）和 A3e（和 Syncthing 撞上）。之后的都还没开始。** 第 10 节的选择 Andrew 都答了；笔记、tag、properties 和 Bases 是他当天加的（第 8 节），文件列表要能一次选几个、搬走、显示全部文件也是（第 13 节）。
 
 > 仓库里的这份是正本。相关：[architecture.md](../architecture.md)、[web-shell.md](web-shell.md)（网页版，app 从它长出来）、[file-sync.md](file-sync.md)、[research/architecture-routes.md](../research/architecture-routes.md)（12-16 的路线比较）。读的代码：`main` 265a734（0.5.75）。图里的 space 是真的 Forma 画面（网页版），外面的窗口、列表、笔记页、表格和手机页是画的，文件是编的。
 
@@ -339,7 +339,7 @@ Obsidian 的 Automatically update internal links 关着的话，app 也先问，
 ### Syncthing
 
 - 搬一个文件，别的设备看到的是“旧的没了，新的来了”。Syncthing 的说明写它认得出只是改了名字，不会重传内容；论坛有人在搬很大的文件夹时遇到重传。
-- **会出事的是两台设备同时动。** 手机把 A 搬走，电脑那时没连线、又在旧地方改了 A。连上以后可能旧地方又出现一个 A，或者一个冲突副本，两边各有一半改动。app 记得自己最近 30 天搬了什么。旧地方又出现同一张图（同一个编号），先等 Syncthing 收完，再看：新地方那份**还在**，而且旧地方那份不是接着搬过的那份存的，才合并到新地方，旧的进回收站。不然就是有人把它搬回去了，照它的。分不清就两个都留、说出来，绝不自己删。`.md` 没有编号，只有内容一样才自动收掉，不一样就两个都留、告诉他。**先写会失败的测试**，包括“另一台设备搬回去，而新增比删除先到”。
+- **会出事的是两台设备同时动。** 手机把 A 搬走，电脑那时没连线、又在旧地方改了 A。连上以后可能旧地方又出现一个 A，或者一个冲突副本，两边各有一半改动。app 记得自己最近 30 天搬了什么。旧地方又出现同一张图（同一个编号），先等 Syncthing 收完，再看：新地方那份**还在**，而且旧地方那份不是接着搬过的那份存的，才合并到新地方，旧的进回收站。不然就是有人把它搬回去了，照它的。分不清就两个都留、说出来，绝不自己删。`.md` 没有编号，只有内容一样才自动收掉，不一样就两个都留、告诉他。**先写会失败的测试**，包括“另一台设备搬回去，而新增比删除先到”。（做的时候有几处收得更保守，见第 16 节 A3e。）
 - 搬文件夹等于一次搬很多个。正在从别的设备收文件时先等一等。
 
 ### 显示什么
@@ -556,8 +556,38 @@ Andrew 把它提到一起编辑前面做。它是网页版的画面，装进一�
 
 **没有做**：拖出去到别的程序（用 Copy file）；Ctrl+C 复制文件；电脑设了代理的，网址标题问不到，网址照样留着。
 
+### A3e：和 Syncthing 撞上
+
+| 在哪里 | 做什么 |
+|---|---|
+| `src/moves/cameback.ts` | 记得搬过什么；旧地方又有文件时，等、比较、决定 |
+| `src/store/incoming.ts`、`registry.ts` 的 `takeMoved` | 把旧地方那张图合并进新地方那张（和冲突副本同一套合并） |
+| `web/desk/filework.ts`、`desk.ts` | 每次读完文件夹就交给它看；说话 |
+
+**会发生什么。** 电脑把 `Plans/Week.forma` 搬到 `Done`。手机那时没连线，还在 `Plans` 里改它。连上以后 Syncthing 把 `Plans/Week.forma` 送回来：没有这一步，就有两张图，各有一半改动。
+
+**做法。** 这台电脑记得自己最近 30 天搬了什么（最多 1,000 次，只在这台设备上，重开还在）。搬走的地方又有同名的文件：
+
+1. 等两分钟都没有新的东西来，也没有正在传的临时文件。Syncthing 送“新的来了”约 10 秒，送“旧的没了”最多要再等一分钟（它的源码 `aggregator.go`），所以搬回来的那种要等得到。
+2. 再看两份：
+
+| 两份是 | 做什么 |
+|---|---|
+| 同一张图，旧地方那份有新地方没有的改动 | 合并到新地方，旧的进回收站，说一声。它在旧地方写的链接和图片照新地方改好。两边改了同一处：后改的留在图里，另一份整张放在旁边的冲突副本里 |
+| 新地方那份已经不在 | 是别的设备搬回去了，照它的，什么都不做 |
+| 旧地方那份是接着“搬走以后存的”继续改的 | 也是搬回去的，只是删除还没到。两份都留，说一声 |
+| 一模一样，或旧地方那份只是较旧的版本 | 两份都留，说一声（自己放回去的备份看起来就是这样） |
+| `.md` 和别的文件 | 没有编号可以比，两份都留，说一声。只是同名、内容不相干的新笔记不说 |
+| 另一张图，只是名字一样 | 不管 |
+
+说过一次就不再说，从那以后它是自己的一个文件。那个文件后来不在了，就忘掉这件事，下一次再来的照样看。旧地方那份正开着、或新地方那张图正在打字，就先不动，之后再合并。同一个位置先后搬走过两张图，照编号认是哪一张。很大的文件（50 MB 以上）不读来比，只说两边都有。在 app 里用 Undo、复制、拖进来、找回放到那里的，都不算“又回来了”。
+
+**试过的。** `cameback.fuzz.test.ts` 用照 Syncthing 说明写的假同步，两台设备乱序地写、搬、断线、连线：写下的每一个字最后都还在（开发时跑了 9,000 轮，每次测试跑 300 轮）；没有人另外搬过它的话，最后只剩一张图。**没有试过真的 Syncthing**：试用版不开有 `.stfolder` 的文件夹。
+
+**还有的漏洞。** app 没开的时候，有人把旧版本复制回旧地方、又改了它，看起来和“手机没听说搬走”一模一样，会被合并；复制的那份在回收站里。搬动的记录只在动手搬的那台电脑上，插件和手机没有。
+
 ## 来源
 
-读过（2026-12-26）：[Tauri 版本](https://v2.tauri.app/release/tauri/) · [Tauri 更新](https://v2.tauri.app/plugin/updater/) · [Tauri 的 Android 返回](https://github.com/tauri-apps/tauri/pull/16548) · [tauri-plugin-android-fs](https://docs.rs/crate/tauri-plugin-android-fs/28.0.0/source/README.md) · [Electron 更新](https://www.electronjs.org/docs/latest/tutorial/updates) · [Tauri 和 Electron 的大小（Better Stack）](https://betterstack.com/community/guides/scaling-nodejs/tauri-vs-electron-vs-deno-vs-electrobun.md) · [网页 app 打开文件](https://developer.chrome.com/docs/capabilities/web-apis/file-handling) · [Windows 签名的几种方法](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options) · [Smart App Control](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003) · [Android 开发者验证](https://developer.android.com/developer-verification/guides/faq) · [Android 博客 2026-06](https://android-developers.googleblog.com/2026/06/android-developer-verification.html) · [r/tauri 的帖子](https://reddit.zackpollard.pro/r/tauri/comments/1maezph/tauri_is_unsuitable_for_mobile) · [Android 所有文件](https://developer.android.com/training/data-storage/manage-all-files) · [Obsidian Android](https://obsidian.md/help/android) · [Obsidian URI](https://obsidian.md/help/uri) · [Properties](https://obsidian.md/help/properties) · [Bases](https://obsidian.md/help/bases) · [Bases 的写法](https://obsidian.md/help/bases/syntax) · [函数](https://obsidian.md/help/bases/functions) · [Views](https://obsidian.md/help/bases/views) · [obaq](https://awesome.ecosyste.ms/projects/github.com%2Fknu%2Fobaq) · [mdbasequery](https://raw.githubusercontent.com/intellectronica/mdbasequery/main/README.md) · [论坛：Windows 命令行打开失败](https://forum.obsidian.md/t/starting-obsidian-from-command-line-with-uri-open-path-is-not-working-under-windows/107025) · [论坛：手机上选几个文件](https://forum.obsidian.md/t/file-explorer-selecting-multiple-notes-in-the-mobile-app-tap-and-hold/86756) · [Explorer Multi-Select](https://community.obsidian.md/plugins/explorer-multi-select) · [Obsidian 认识的类型](https://obsidian.md/help/file-formats) · [Obsidian 的设置](https://obsidian.md/help/settings) · [论坛：点开头的看不到](https://forum.obsidian.md/t/hidden-folders-dotfiles-not-showing-in-file-explorer-despite-detect-all-file-types-being-enabled/106685) · [Syncthing 的问答](https://manpages.ubuntu.com/manpages/noble/man7/syncthing-faq.7.html) · [Syncthing 的冲突](https://docs.syncthing.net/users/syncing) · [Tauri opener](https://docs.rs/crate/tauri-plugin-opener/2.5.4/source/README.md) · [Playwright 和 WebView2](https://playwright.dev/docs/webview2)
+读过（2026-12-26）：[Tauri 版本](https://v2.tauri.app/release/tauri/) · [Tauri 更新](https://v2.tauri.app/plugin/updater/) · [Tauri 的 Android 返回](https://github.com/tauri-apps/tauri/pull/16548) · [tauri-plugin-android-fs](https://docs.rs/crate/tauri-plugin-android-fs/28.0.0/source/README.md) · [Electron 更新](https://www.electronjs.org/docs/latest/tutorial/updates) · [Tauri 和 Electron 的大小（Better Stack）](https://betterstack.com/community/guides/scaling-nodejs/tauri-vs-electron-vs-deno-vs-electrobun.md) · [网页 app 打开文件](https://developer.chrome.com/docs/capabilities/web-apis/file-handling) · [Windows 签名的几种方法](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options) · [Smart App Control](https://support.microsoft.com/windows/smart-app-control-faq-285ea03d-fa88-4d56-882e-6698afdb7003) · [Android 开发者验证](https://developer.android.com/developer-verification/guides/faq) · [Android 博客 2026-06](https://android-developers.googleblog.com/2026/06/android-developer-verification.html) · [r/tauri 的帖子](https://reddit.zackpollard.pro/r/tauri/comments/1maezph/tauri_is_unsuitable_for_mobile) · [Android 所有文件](https://developer.android.com/training/data-storage/manage-all-files) · [Obsidian Android](https://obsidian.md/help/android) · [Obsidian URI](https://obsidian.md/help/uri) · [Properties](https://obsidian.md/help/properties) · [Bases](https://obsidian.md/help/bases) · [Bases 的写法](https://obsidian.md/help/bases/syntax) · [函数](https://obsidian.md/help/bases/functions) · [Views](https://obsidian.md/help/bases/views) · [obaq](https://awesome.ecosyste.ms/projects/github.com%2Fknu%2Fobaq) · [mdbasequery](https://raw.githubusercontent.com/intellectronica/mdbasequery/main/README.md) · [论坛：Windows 命令行打开失败](https://forum.obsidian.md/t/starting-obsidian-from-command-line-with-uri-open-path-is-not-working-under-windows/107025) · [论坛：手机上选几个文件](https://forum.obsidian.md/t/file-explorer-selecting-multiple-notes-in-the-mobile-app-tap-and-hold/86756) · [Explorer Multi-Select](https://community.obsidian.md/plugins/explorer-multi-select) · [Obsidian 认识的类型](https://obsidian.md/help/file-formats) · [Obsidian 的设置](https://obsidian.md/help/settings) · [论坛：点开头的看不到](https://forum.obsidian.md/t/hidden-folders-dotfiles-not-showing-in-file-explorer-despite-detect-all-file-types-being-enabled/106685) · [Syncthing 的问答](https://manpages.ubuntu.com/manpages/noble/man7/syncthing-faq.7.html) · [Syncthing 的冲突](https://docs.syncthing.net/users/syncing) · [Syncthing 等多久才送（源码）](https://github.com/syncthing/syncthing/blob/main/lib/watchaggregator/aggregator.go) · [为什么删除送得慢](https://forum.syncthing.net/t/discussing-fs-watcher-delays-4953/11593) · [Tauri opener](https://docs.rs/crate/tauri-plugin-opener/2.5.4/source/README.md) · [Playwright 和 WebView2](https://playwright.dev/docs/webview2)
 
 推断的，不是读到的：Rust 层几百行；锁放在 `%LOCALAPPDATA%`；更新用一个单独的小文件；release 里多放文件不影响 BRAT。
