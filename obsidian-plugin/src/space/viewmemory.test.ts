@@ -146,4 +146,14 @@ function store(): KeyValue & { data: Map<string, string> } {
   assert.equal(vp.recentre(null, view), false, 'nothing to go to');
   assert.equal(vp.recentre(target, { w: 0, h: 0 }), false, 'no room');
 }
+// ---- a file that moved is seen where it was last seen; a file made at its old place is not
+{
+  const kept = new Map<string, string>(), mem = new ViewMemory({ get: (k) => kept.get(k) ?? null, set: (k, v) => { kept.set(k, v); } });
+  const at = (tx: number) => ({ tx, ty: 0, scale: 1 });
+  mem.set('a/x.forma', at(1)); mem.set('a/b/y.forma', at(2)); mem.set('c/x.forma', at(3)); mem.set('ab.forma', at(4));
+  mem.renamed('a/x.forma', 'c/x.forma');
+  assert.deepEqual([mem.get('c/x.forma'), mem.get('a/x.forma')], [at(1), null]);
+  mem.renamed('a', 'd');
+  assert.deepEqual([mem.get('d/b/y.forma'), mem.get('a/b/y.forma'), mem.get('ab.forma')], [at(2), null, at(4)]);
+}
 console.log('viewmemory tests passed');

@@ -100,6 +100,23 @@ async function run(): Promise<void> {
     assert.equal(fileTitle(files, 'a'), 'two');
   }
 
+  // Moved while the save waits: the kept map is forgotten under its new name too.
+  {
+    const files = new MemFiles();
+    files.data.set('Life.forma', mapBytes());
+    const drafts = new MemoryDrafts();
+    const p = await page(files, drafts);
+    p.v.setTitle('a', 'two');
+    p.stores.flush(); // hidden with a save waiting
+    files.data.set('Year.forma', files.data.get('Life.forma')!);
+    files.data.delete('Life.forma');
+    p.stores.rename('Life.forma', 'Year.forma');
+    assert.deepEqual([...drafts.kept.keys()], ['Year.forma']);
+    await p.store.idle();
+    await tick();
+    assert.equal(drafts.kept.size, 0);
+  }
+
   // A newer file from another device is never written over by an older draft: the two are merged.
   {
     const files = new MemFiles();

@@ -393,14 +393,15 @@ export function navigate(root: RawTopic, id: string, dir: Direction, sideOf: (id
  * Call [record] with the snapshot from before each change. The lists of steps (limit, redo cleared on a new edit) are
  * Forma Core's (src/core/history.ts); undo and redo swap a step with what is on screen.
  */
-interface Step { snap: Kept; selected: string | null }
+interface Step { snap: Kept; selected: string | null; follows: number }
 
 export class History {
   static readonly LIMIT = MAX_STEPS;
   private steps = new CoreHistory<Step>({ limit: History.LIMIT });
 
-  record(snap: Kept, selected: string | null): void {
-    this.steps.record({ snap, selected });
+  /** [follows]: how many changes that follow moved files (MapStore.follow) the snapshot has. */
+  record(snap: Kept, selected: string | null, follows = 0): void {
+    this.steps.record({ snap, selected, follows });
   }
 
   get canUndo(): boolean {
@@ -423,12 +424,12 @@ export class History {
   }
 
   /** The snapshot and selection to go back to, or null. [current]: the map as it is now, which the step holds from here on. */
-  undo(current: Kept, selected: string | null): { snap: Kept; selected: string | null } | null {
-    return this.swap(this.steps.undo(), current, selected);
+  undo(current: Kept, selected: string | null, follows = 0): Step | null {
+    return this.swap(this.steps.undo(), current, selected, follows);
   }
 
-  redo(current: Kept, selected: string | null): { snap: Kept; selected: string | null } | null {
-    return this.swap(this.steps.redo(), current, selected);
+  redo(current: Kept, selected: string | null, follows = 0): Step | null {
+    return this.swap(this.steps.redo(), current, selected, follows);
   }
 
   clear(): void {
@@ -436,11 +437,12 @@ export class History {
   }
 
   /** The step now holds what was on screen; what it held is returned. */
-  private swap(step: Step | null, current: Kept, selected: string | null): { snap: Kept; selected: string | null } | null {
+  private swap(step: Step | null, current: Kept, selected: string | null, follows: number): Step | null {
     if (!step) return null;
-    const out = { snap: step.snap, selected: step.selected };
+    const out = { ...step };
     step.snap = current;
     step.selected = selected;
+    step.follows = follows;
     return out;
   }
 }

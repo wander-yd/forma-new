@@ -93,6 +93,8 @@ export class MdFile {
   readonly met: string[] = [];
   /** The conflict copies beside the file were looked for, and none waits to be merged in. */
   private searched = false;
+  /** Only a link in it is changed: no map shows it, so the copies beside it are left for the person. */
+  quiet = false;
   /** The names the file had while a map showed it. */
   readonly names: string[] = [];
   /** How often in a row one could not be merged in. */
@@ -118,7 +120,7 @@ export class MdFile {
       const before = this.text;
       if ((await this.look()) === undefined) this.lookAgain();
       else this.unread = 0;
-      if (typeof this.text === 'string' && !this.searched) await this.search();
+      if (typeof this.text === 'string' && !this.searched && !this.quiet) await this.search();
       if (this.text !== before || (touched && [...this.refused.values()].some((r) => !this.resting(r)))) this.tell(null);
     });
   }
@@ -160,7 +162,7 @@ export class MdFile {
    */
   takeIn(copy: string): Promise<void> {
     return this.queue(async () => {
-      if (this.users.size === 0 || this.options.shown?.(copy)) return;
+      if (this.users.size === 0 || this.quiet || this.options.shown?.(copy)) return;
       const before = this.text;
       const done = await this.mergeIn(copy);
       if (this.text !== before || done) this.tell(null);
@@ -444,6 +446,7 @@ export class MdFiles {
   open(path: string, user: MdUser): MdFile {
     let md = this.byPath.get(path);
     if (!md) this.byPath.set(path, (md = new MdFile(this.files, path, this.options)));
+    md.quiet = false;
     md.users.add(user);
     return md;
   }
@@ -499,6 +502,28 @@ export class MdFiles {
       for (const u of [...md.users]) u.mdMoved(md, there ?? md, old);
     }
     void this.byPath.get(to)?.read(); // a map waited for a file of this name, or it took the place of the one there
+  }
+
+  /** The files held now that are at [path], or in the folder [path]. */
+  at(path: string): string[] { return [...this.byPath.keys()].filter((p) => movedPath(p, path, path) !== null); }
+
+  /**
+   * [change] made in the text of the file at [path], whoever shows it: false when it could not be. Only what [change] does
+   * is written over what the file has at that moment.
+   */
+  async change(path: string, change: (text: string) => string, now: () => number): Promise<boolean> {
+    const user: MdUser = { mdChanged: () => {}, mdMoved: () => {} };
+    const shown = this.byPath.has(path), md = this.open(path, user);
+    md.quiet = !shown;
+    try {
+      await md.read();
+      const { text } = md;
+      if (typeof text !== 'string') return false;
+      const next = change(text);
+      return next === text || (await md.write({ text: next, base: text, at: now() }, user)).ok;
+    } finally {
+      this.close(md, user);
+    }
   }
 
   /** Resolves once everything asked for so far is done. */

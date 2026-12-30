@@ -1,6 +1,6 @@
 # Forma's own app (Windows, trial)
 
-Design: [docs/design/standalone-app.md](../../docs/design/standalone-app.md), sections 14 and 15. The page is the web version's (`../web/`), in the app's own window (`../web/desk/`: the file list, tabs, Quick switch, commands, keys); only what a program on the computer can do is here. `smoke/web.mjs` drives that window in a browser.
+Design: [docs/design/standalone-app.md](../../docs/design/standalone-app.md), sections 14 to 16. The page is the web version's (`../web/`), in the app's own window (`../web/desk/`: the file list, files renamed and moved, tabs, Quick switch, commands, keys); only what a program on the computer can do is here. `smoke/web.mjs` drives that window in a browser.
 
 | Where | What |
 |---|---|

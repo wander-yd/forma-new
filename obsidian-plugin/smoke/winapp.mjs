@@ -207,6 +207,57 @@ try {
     await picture('list-and-tabs');
   });
 
+  // Files renamed and moved on the real disk (A3b), while the other program writes a note that links to them.
+  await part('files renamed and moved', async () => {
+    const says = (n) => fs.readFile(at(n), 'utf8').catch(() => ''), there = (n) => existsSync(at(n));
+    const folderLine = (name) => page.locator('.fw-row.fw-folder', { hasText: name }).first();
+    await fs.writeFile(at('Links.md'), 'To [[./旅行/Trip.forma]].');
+    await until(() => line('Links').count(), 'the new note is in the list');
+    await line('Chart').click();
+    await page.keyboard.press('Escape');
+    await line('Chart').click({ button: 'right' });
+    await page.click('.fw-menu-item:has-text("Rename")');
+    await until(() => page.evaluate(() => document.activeElement?.classList.contains('fw-name')), 'the name is typed in its line');
+    await page.keyboard.type('圖 Chart');
+    await page.keyboard.press('Enter');
+    await until(() => there('圖 Chart.forma') && !there('Chart.forma'), 'the open file has its new name on the disk');
+    await until(async () => (await tabs()).some((t) => t.startsWith('圖 Chart')), 'its tab too');
+    await child_('C', 'After');
+    await page.keyboard.press('Enter');
+    await until(async () => titles(await file('圖 Chart.forma')).includes('After'), 'what is typed then is in the file under its new name');
+    ok(!there('Chart.forma'), 'and the old one is not made again');
+    // A folder with a file in it, into another folder; then back.
+    await fs.mkdir(at('Archive'));
+    await until(() => folderLine('Archive').count(), 'the new folder is in the list');
+    await folderLine('旅行').click();
+    await page.keyboard.press('Control+x');
+    await folderLine('Archive').click();
+    await page.keyboard.press('Control+v');
+    await until(() => there('Archive/旅行/Trip.forma') && !there('旅行'), 'a folder is moved with what is in it');
+    await until(async () => (await says('Links.md')) === 'To [[Archive/旅行/Trip.forma]].', 'the link in a note follows');
+    await picture('moved');
+    await page.locator('.fw-toast button').click();
+    await until(() => there('旅行/Trip.forma') && !there('Archive/旅行'), 'Undo puts it back');
+    await until(async () => (await says('Links.md')) === 'To [[./旅行/Trip.forma]].', 'and the link');
+    // A file that another program holds open stays, and that is said.
+    const held = spawn('powershell', ['-NoProfile', '-Command', `$f = [IO.File]::Open('${at('text.pdf')}', 'Open', 'Read', 'None'); 'held'; Start-Sleep 60`]);
+    await new Promise((r) => { held.stdout.once('data', r); });
+    await line('text').click({ button: 'right' }); // (it is not one of those selected: the menu is for it alone)
+    await page.locator('.fw-menu-item', { hasText: 'Rename' }).click();
+    await until(() => page.evaluate(() => document.activeElement?.classList.contains('fw-name')), 'the name of the PDF is typed');
+    await page.keyboard.type('other');
+    await page.keyboard.press('Enter');
+    await until(() => page.evaluate(() => /text\.pdf stayed where it was/.test(document.querySelector('.fw-ask')?.textContent ?? '')), 'a file that is held open stays, and that is said');
+    await page.keyboard.press('Escape');
+    held.kill();
+    ok(there('text.pdf') && !there('other.pdf'), 'it is where it was');
+    ok((await fs.readdir(folder)).every((n) => !n.startsWith('.')), 'nothing unfinished is left in the folder');
+    await until(async () => (await fs.readdir(locks)).length === 0, 'no lock is left');
+    await fs.rmdir(at('Archive')); // (the folder as the next parts look for it: the only one, closed)
+    await until(async () => (await folderLine('Archive').count()) === 0, 'the list lets go of a folder that went');
+    await folderLine('旅行').click();
+  });
+
   await part('what the page cannot do', async () => {
     const said = await page.evaluate(async () => {
       const t = window.__TAURI__.core, out = {};

@@ -3,7 +3,9 @@
 
 import { DeskApp } from '../web/desk/desk';
 import { WebApp } from '../web/shell';
-import type { Memory } from '../web/kv';
+import { deviceMemory, type Memory } from '../web/kv';
+import { BrowserFiles, type DirLike } from '../web/files';
+import { BrowserPlaces, type Place, type Places, type ShellFiles } from '../web/places';
 import { newForma, readMap, writeMap } from '../src/forma';
 import type { MapScreen } from '../src/mapscreen';
 import { addChild } from '../src/edit';
@@ -39,6 +41,45 @@ const standIn: Memory = {
   },
 };
 
+/** The app moves files on the disk (its Rust side); a browser cannot, so here a file or folder is copied and the old one taken away. */
+class MovingFiles extends BrowserFiles {
+  /** Moves done so far are followed by a crash when it comes to this one. */
+  static cutAt = Infinity;
+  rename?: ShellFiles['rename'];
+  async move(from: string, to: string): Promise<void> {
+    if (await this.exists(to)) throw new Error(`There is already something at ${to}`);
+    if (--MovingFiles.cutAt < 0) await new Promise(() => {}); // (the program was ended)
+    const { items } = await this.walk(true), under = items.filter((i) => i.path === from || i.path.startsWith(`${from}/`));
+    if (under.length === 0) throw new Error(`${from} is not there`);
+    const root = await folder(), parts = from.split('/'), name = parts.pop()!;
+    for (const i of under) {
+      const now = to + i.path.slice(from.length);
+      if (i.dir) await this.mkdir(now); else await api.put(now, await api.get(i.path) as number[]);
+    }
+    let dir = root;
+    for (const p of parts) dir = await dir.getDirectoryHandle(p);
+    await dir.removeEntry(name, { recursive: true });
+  }
+  async removeEmpty(path: string): Promise<boolean> {
+    const parts = path.split('/'), name = parts.pop()!;
+    let dir = await folder();
+    for (const p of parts) dir = await dir.getDirectoryHandle(p);
+    return dir.removeEntry(name).then(() => true, () => false);
+  }
+}
+/** The folder as the app has it. */
+const movingPlaces = (memory: Memory): Places => {
+  const places = new BrowserPlaces(memory, folder as never);
+  const moving = async (p: Place): Promise<Place> => {
+    const top = await folder() as unknown as DirLike;
+    return { name: p.name, id: p.id, watch: (f, changed) => p.watch(f, changed), files: (written) => new MovingFiles(top, written) };
+  };
+  return {
+    saved: async () => { const s = await places.saved(); return s && { ...s, place: await moving(s.place) }; },
+    pick: async () => { const p = await places.pick(); return p && moving(p); },
+  };
+};
+
 const api = {
   app: null as WebApp | null,
   /** Empties the folder. */
@@ -56,6 +97,12 @@ const api = {
     const w = await (await d.getFileHandle(name, { create: true })).createWritable();
     await w.write(typeof data === 'string' ? data : new Uint8Array(data));
     await w.close();
+  },
+  async remove(path: string): Promise<void> {
+    const parts = path.split('/'), name = parts.pop()!;
+    let d = await folder();
+    for (const p of parts) d = await d.getDirectoryHandle(p);
+    await d.removeEntry(name);
   },
   async get(path: string): Promise<number[] | null> {
     const h = await walk(await folder(), path);
@@ -128,12 +175,14 @@ const api = {
     return this.app.start();
   },
   /** The window of Forma's own app (web/desk/) over the same folder. */
-  startDesk(memory = false): Promise<void> {
+  startDesk(memory = false, moving = false): Promise<void> {
     const root = document.getElementById('app')!;
     root.replaceChildren();
-    this.app = new DeskApp(root, { pick: folder as never, memory: memory ? standIn : undefined });
+    this.app = new DeskApp(root, { ...(moving ? { places: movingPlaces(memory ? standIn : deviceMemory) } : { pick: folder as never }), memory: memory ? standIn : undefined });
     return this.app.start();
   },
+  /** The app goes, as if it was ended, before the [n]th move from now is done. */
+  cutMoves(n: number): void { MovingFiles.cutAt = n; },
   /** Every map topic title drawn now (of the screen that shows: the app's window has one for each tab). */
   drawn(): string[] { return [...document.querySelectorAll('.fw-screen:not([hidden]) g[data-id]')].map((g) => g.textContent ?? ''); },
   /** Middle of the drawn topic whose text is [title]. */

@@ -3,6 +3,7 @@
 // fitting the whole map. The storage is passed in (the page's local storage, or any key-value store), so this file only
 // calculates.
 
+import { movedPath } from '../store/saves';
 import type { Pan, Rect, Size } from './viewport';
 import { MAX_ZOOM } from '../zoom';
 
@@ -66,7 +67,21 @@ export class ViewMemory {
       paths.sort((a, b) => (table[a].t ?? 0) - (table[b].t ?? 0));
       for (const p of paths.slice(0, paths.length - MAX_REMEMBERED)) delete table[p];
     }
+    this.write(table);
+  }
+
+  private write(table: Table): void {
     try { this.store.set(VIEW_KEY, JSON.stringify(table)); } catch { /* full or denied: not kept */ }
+  }
+
+  /** The file or folder [from] is [to] now. */
+  renamed(from: string, to: string): void {
+    const table = this.read(), now: Table = {};
+    // (What was kept for a file that was at the new place before goes.)
+    for (const [path, k] of Object.entries(table)) if (movedPath(path, from, to) === null && movedPath(path, to, to) === null) now[path] = k;
+    let any = false;
+    for (const [path, k] of Object.entries(table)) { const there = movedPath(path, from, to); if (there !== null) { now[there] = k; any = true; } }
+    if (any) this.write(now);
   }
 }
 

@@ -6,6 +6,7 @@
 // its write inside pagehide, where there is no time to open a database first.
 
 import type { Draft, Drafts } from '../src/store/drafts';
+import { movedPath } from '../src/store/saves';
 
 /** The name of the database for the folder with id [folder] (the same id the versions use). */
 export const draftsDb = (folder: string): string => `forma-drafts-${folder}`;
@@ -36,7 +37,7 @@ export class DeviceDrafts implements Drafts {
   private readonly memory = new Map<string, Draft>();
 
   /** [storage]: the page's localStorage (a test gives its own). */
-  constructor(private readonly folder: string, private readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null = localStorageOrNull()) {
+  constructor(private readonly folder: string, private readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem' | 'key' | 'length'> | null = localStorageOrNull()) {
     this.opened = new Promise<IDBDatabase | null>((ok) => {
       try {
         const open = indexedDB.open(draftsDb(folder), 1);
@@ -102,6 +103,45 @@ export class DeviceDrafts implements Drafts {
     }
     // Both hold the same map unless the page went between the two writes: the later edit is the one to use.
     return local && (!stored || local.at >= stored.at) ? local : stored;
+  }
+
+  moved(from: string, to: string): void {
+    const start = localKey(this.folder, '');
+    let all: (string | null)[] = [];
+    try { all = Array.from({ length: this.storage?.length ?? 0 }, (_, n) => this.storage!.key(n)); } catch { /* not allowed: nothing is there */ }
+    for (const key of all) {
+      const path = key?.startsWith(start) ? key.slice(start.length) : null, now = path === null ? null : movedPath(path, from, to);
+      if (key === null || path === null || now === null) continue;
+      let text: string | null = null;
+      try {
+        text = this.storage!.getItem(key);
+        if (text === null) continue;
+        this.storage!.removeItem(key); // (first: there may be no room for both)
+        this.storage!.setItem(start + now, text);
+      } catch {
+        // No room for the longer name: it stays where it was, and is known here until the page goes.
+        try { if (text !== null) this.storage!.setItem(key, text); } catch { /* there was room for it just now */ }
+        const draft = this.getLocal(path);
+        if (draft) this.memory.set(now, draft);
+      }
+    }
+    for (const [path, draft] of [...this.memory]) {
+      const now = movedPath(path, from, to);
+      if (now !== null) { this.memory.delete(path); this.memory.set(now, draft); }
+    }
+    // (Whoever asks for a draft after this gets it from the new place: the database does one thing after the other.)
+    void this.opened.then((db) => {
+      if (!db) return;
+      const store = db.transaction('drafts', 'readwrite').objectStore('drafts'), keys = store.getAllKeys();
+      keys.onsuccess = () => {
+        for (const key of keys.result) {
+          const now = movedPath(String(key), from, to);
+          if (now === null) continue;
+          const kept = store.get(key);
+          kept.onsuccess = () => { store.put(kept.result, now); store.delete(key); };
+        }
+      };
+    }).catch(() => { /* the connection was closed by the browser: the one in localStorage, if any */ });
   }
 
   async clear(path: string): Promise<void> {

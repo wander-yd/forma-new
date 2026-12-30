@@ -72,6 +72,16 @@ assert.equal(paths(Tabs.from(kept, () => false)), '[-]');
 assert.equal(paths(Tabs.from({ tabs: [{ path: 'a' }, { path: 'a' }, null, { path: 3 }], front: 9 }, () => true)), '[a]', 'rubbish is left out');
 for (const rubbish of [undefined, null, 'x', {}]) assert.equal(paths(Tabs.from(rubbish, () => true)), '[-]');
 
+// A file renamed, a folder moved: the tabs go on with them, with their names and branches.
+const m = new Tabs();
+m.open('a/x', 'here').focus = 'n1';
+m.open('b', 'new');
+assert.equal(m.moved('a', 'c/a'), true);
+assert.equal(m.moved('b', 'b2'), true);
+assert.equal(m.moved('c', 'c'), false);
+assert.equal(paths(m), 'c/a/x [b2]');
+assert.equal(m.all[0].focus, 'n1');
+
 console.log('app tabs ok');
 
 // The tabs of last time when the folder could not be read, or not all of it: a tab goes only when its file is surely gone.

@@ -159,6 +159,60 @@ fn the_trash_keeps_everything() {
 }
 
 #[test]
+fn a_rename_never_takes_the_place_of_anything() {
+    let p = place();
+    p.folder.write("a/Plan.forma", b"plan").unwrap();
+    p.folder.write("a/b/Note.md", b"note").unwrap();
+    p.folder.write("c/Plan.forma", b"other").unwrap();
+    let says = |r: Result<(), String>, what: &str| { let e = r.unwrap_err(); assert!(e.contains(what), "{e}"); };
+    says(p.folder.rename("a/Plan.forma", "c/Plan.forma"), "already");
+    says(p.folder.rename("a", "c"), "already");
+    says(p.folder.rename("a", "a/b/a"), "into itself");
+    says(p.folder.rename("a/no.md", "c/no.md"), "a/no.md");
+    says(p.folder.rename("a/Plan.forma", "no/Plan.forma"), "a/Plan.forma");
+    for to in ["", "../Plan.forma", ".obsidian/Plan.forma", "c/.Plan.forma", "c/Plan.", "c/a:b", "c/NUL.md"] { says(p.folder.rename("a/Plan.forma", to), "not a path"); }
+    says(p.folder.rename(".obsidian/app.json", "app.json"), "not a path");
+    assert_eq!([p.folder.read("a/Plan.forma").unwrap(), p.folder.read("c/Plan.forma").unwrap()], [b"plan".to_vec(), b"other".to_vec()]);
+    p.folder.rename("a/Plan.forma", "c/Plan 1.forma").unwrap();
+    assert_eq!(names(&p, "c"), ["Plan 1.forma", "Plan.forma"]);
+    // A folder goes with all that is in it.
+    p.folder.rename("a", "c/a").unwrap();
+    assert_eq!(p.folder.read("c/a/b/Note.md").unwrap(), b"note");
+    assert!(!p.folder.exists("a").unwrap());
+}
+
+#[test]
+fn a_rename_may_change_only_the_case() {
+    let p = place();
+    p.folder.write("a/plan.forma", b"plan").unwrap();
+    for (from, to) in [("a/plan.forma", "a/Plan.forma"), ("a", "A"), ("A/Plan.forma", "A/Plan.forma")] { p.folder.rename(from, to).unwrap(); }
+    assert_eq!((names(&p, ""), names(&p, "A")), (vec!["A".to_string()], vec!["Plan.forma".to_string()]));
+}
+
+#[test]
+fn only_an_empty_folder_is_taken_away() {
+    let p = place();
+    p.folder.write("a/b/Note.md", b"note").unwrap();
+    p.folder.mkdir("a/c").unwrap();
+    assert_eq!(["a", "a/b", "a/b/Note.md", "a/no", "a/c"].map(|f| p.folder.rmdir(f).unwrap()), [false, false, false, false, true]);
+    assert_eq!(names(&p, "a"), ["b"]);
+    assert!(p.folder.rmdir("").is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_is_not_moved_and_nothing_goes_out_over_one() {
+    let p = place();
+    p.folder.write("a/Plan.forma", b"plan").unwrap();
+    let out = p.top.path().join("out");
+    fs::create_dir(&out).unwrap();
+    std::os::unix::fs::symlink(p.root.join("a/Plan.forma"), p.root.join("Link.forma")).unwrap();
+    std::os::unix::fs::symlink(&out, p.root.join("out")).unwrap();
+    for (from, to) in [("Link.forma", "b.forma"), ("a/Plan.forma", "out/Plan.forma"), ("a/Plan.forma", "Link.forma")] { assert!(p.folder.rename(from, to).is_err(), "{from} {to}"); }
+    assert!(p.folder.exists("a/Plan.forma").unwrap());
+}
+
+#[test]
 fn unfinished_writes_of_a_crash_go_and_nothing_else() {
     let p = place();
     let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
