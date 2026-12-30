@@ -5,6 +5,7 @@
 
 import { DOOR_KEY } from '../doorkey';
 import { newId } from '../edit';
+import { retarget } from '../note/syntax/link';
 import type { PageFile } from '../pagetree';
 import { COPY_FOLDER, inFolder } from '../search/folder';
 import type { XmindDoc } from '../xmind';
@@ -62,11 +63,12 @@ class Ids {
   /** [s], in the copy at [to], with its links' files as they are to be: the ids behind them. */
   text(s: string, to: string): string {
     if (!s.includes('#^')) return s;
-    const set = (whole: string, before: string, name: string, id: string): string => {
-      const there = name.trim() === '' ? null : this.links.find(decoded(name), to), copied = there === null ? undefined : this.from.get(there);
-      return copied !== undefined && this.idAt.get(copied) === id ? `${before}${name}#^${this.fresh.get(copied)}` : whole;
+    /** "Rome#^id" as it is to be; null: as it is. */
+    const target = (words: string, name = (s: string): string => s): string | null => {
+      const at = words.indexOf('#^'), there = at < 1 ? null : this.links.find(name(words.slice(0, at)), to), copied = there === null ? undefined : this.from.get(there);
+      return copied !== undefined && this.idAt.get(copied) === words.slice(at + 2).trim() ? `${words.slice(0, at)}#^${this.fresh.get(copied)}` : null;
     };
-    return s.replace(/(\[\[)([^[\]|#\n]*)#\^([\w-]+)/g, set).replace(/(\]\(<?)([^<>#\n]*?)#\^([\w-]+)/g, set);
+    return retarget(s, target).replace(/(\]\(<?)([^<>\n]*?#\^[\w-]+)/g, (whole, before: string, words: string) => { const now = target(words, decoded); return now === null ? whole : before + now; });
   }
   sheets(v: unknown, from: string, to: string): unknown {
     if (typeof v === 'string') return this.now(v, from) ?? this.text(v, to);
