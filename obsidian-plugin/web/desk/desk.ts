@@ -172,6 +172,7 @@ export class DeskApp extends WebApp {
       moved: (from, to) => {
         if (!here()) return;
         this.stores?.movedOutside(from, to);
+        this.work?.cameBack.movedOn(from, to);
         this.followed(from, to);
         const tab = this.tabs.of(to);
         if (tab && this.gone.delete(tab.id) && tab === this.tabs.front) void this.openFile(to);
@@ -181,6 +182,7 @@ export class DeskApp extends WebApp {
       wait,
       now: () => Date.now(),
     });
+    this.work?.cameBack.close();
     if (!movable(files)) { this.work = null; this.putBack = null; return; }
     let kept: MapStores | null = null; // (the maps of this folder, also when another one is open by now; made just after this)
     const stores = (): MapStores => (here() ? kept = this.stores! : kept!);
@@ -194,6 +196,7 @@ export class DeskApp extends WebApp {
       moved: (m) => this.movedHere(m, stores(), vault, here()),
       gone: (g) => this.goneHere(g, stores(), vault, here()),
       back: (g) => this.backHere(g, files, vault, stores()),
+      open: (path) => here() && this.tabs.of(path) !== null,
       shown: (path) => this.fileList.shows(path),
       rescan: () => { if (here()) void this.scan(); },
       say: (message, ms, act) => { if (here()) this.notice(message, ms, act); },
@@ -204,7 +207,7 @@ export class DeskApp extends WebApp {
       files,
       items: () => this.byPath,
       attachmentPath: (name, from) => vault.attachmentPath(name, from),
-      restored: async (path) => { await vault.came(path).catch(() => {}); if (here()) await this.scan(); },
+      restored: async (path) => { this.work?.cameBack.own(path); await vault.came(path).catch(() => {}); if (here()) await this.scan(); },
       tell: (message, button) => { if (here()) this.notice(`Forma: ${message}`, button ? 60_000 : 15_000, button ?? undefined); },
       later: (job, ms) => { window.setTimeout(job, ms); },
     }));
@@ -388,6 +391,7 @@ export class DeskApp extends WebApp {
           for (const i of items) if (!i.dir && !before.has(i.path) && !isSystem(i.path)) this.outsideMoves?.created(i.path); // (one deleted to .trash did not move)
           await this.outsideMoves?.idle(); // (one that another program only moved: its tab goes on at once)
         }
+        if (!more) this.work?.cameBack.look(items);
         await this.checkTabs();
       } while (this.scanAgain);
     };

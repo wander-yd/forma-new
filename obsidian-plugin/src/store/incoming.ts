@@ -4,7 +4,7 @@
 // A part of FileSaver (store/filesaver.ts), whose queue runs all of it. No page, no Obsidian, no timers.
 
 import type { XmindDoc } from '../xmind';
-import { readMap } from '../forma';
+import { readMap, writeMap } from '../forma';
 import type { Draft } from './drafts';
 import { joinNames, namesOf, olderName, raceWinner, setNames } from './filename';
 import { nameOf, rootIdOf, sameDoc } from './mapcopy';
@@ -176,11 +176,13 @@ export class Incoming {
 
   /**
    * Merges Syncthing's conflict copy [path] into the map (FS12, FS13). With [free]: [path] is a file that may be this
-   * map under an older name (FN11), merged only when it is, and while nobody has it open here.
+   * map under an older name (FN11), merged only when it is, and while nobody has it open here. With [moved] too: it is this
+   * map at the place it was moved from, changed there by another device that had not heard of the move (whoever asks knows
+   * that, moves/cameback.ts); that changes its links to what they are to be here, and it never stays there as a copy.
    */
-  async copy(path: string, free?: () => boolean): Promise<void> {
+  async copy(path: string, free?: () => boolean, moved?: (doc: XmindDoc) => void): Promise<void> {
     const store = this.s.store;
-    if (!store || this.file.closed || this.file.broken) return;
+    if (!store || this.file.closed || this.file.broken || (moved && store.typing)) return;
     let bytes: Uint8Array;
     let other: XmindDoc;
     try {
@@ -198,7 +200,7 @@ export class Incoming {
     const copyAt = (await this.file.files.modified?.(path)) ?? 0;
     if (free) {
       if (!free() || rootIdOf(other) === null || rootIdOf(other) !== rootIdOf(store.doc)) return;
-      const kind = olderName(namesOf(store.doc), name, nameOf(syncOriginal(path) ?? path), namesOf(other));
+      const kind = moved ? 'old' : olderName(namesOf(store.doc), name, nameOf(syncOriginal(path) ?? path), namesOf(other));
       if (kind === null) return;
       // Both renamed: the one saved later keeps its name; when that is the other file, this map is merged into it there
       // (on the device that has it open, or here once this map is closed and the file changes again).
@@ -212,10 +214,13 @@ export class Incoming {
       return;
     }
     const mainAt = (await this.file.files.modified?.(this.file.path)) ?? 0;
+    moved?.(other);
+    const theirs = moved ? writeMap(other, 'forma') : path;
     const base = await this.file.baseOf(other, store.doc, null); // the file's last version is no base for a copy made beside it
     // Where both changed the same thing: Syncthing's copy stays (FS13); when it won, the map's own version goes into a
     // copy of Forma's, so the side that lost is always kept.
-    const { r, mine, texts, copies: lost, later } = await this.merge(store, base, other, path, () => (copyAt > Math.max(mainAt, this.file.editedAt) ? 'theirs' : 'mine'));
+    const { r, mine, texts, copies: lost, later } = await this.merge(store, base, other, theirs, () => (copyAt > Math.max(mainAt, this.file.editedAt) ? 'theirs' : 'mine'));
+    if (moved && store.typing) { await this.file.dropCopies(lost, theirs); return; } // (begun meanwhile: whoever asks asks again)
     let done = true;
     if (!sameDoc(r.doc, mine)) {
       setSaves(r.doc, joinChains(savesOf(mine), savesOf(other)));
@@ -229,25 +234,27 @@ export class Incoming {
       setSaves(store.doc, joinChains(savesOf(store.doc), savesOf(other)));
       done = await this.saved(store);
     }
-    const what = free
+    const what = moved
+      ? `${name} was also changed on another device at the place it was moved from (${path}). Both are one now, at the new place`
+      : free
       ? `${nameOf(path)} (this map under an earlier name, brought back by sync) is merged into ${name}`
       : `${nameOf(path)} (Syncthing's conflict copy of ${name}) is merged in`;
-    if (r.clashes.length && (!free || lost.theirs)) {
+    if (r.clashes.length && (!free || (lost.theirs && !moved))) {
       this.s.tell(this.file.path, `${what}.${clashNote(r.clashes, lost, later)}`);
       return;
     }
     const note = r.clashes.length ? clashNote(r.clashes, lost, later) : '';
     if (!done) {
-      this.s.tell(this.file.path, `${what}; it stays, since ${name} could not be saved yet.${note}`);
+      this.s.tell(this.file.path, `${what}; ${moved ? 'the old file' : 'it'} stays, since ${name} could not be saved yet.${note}`);
       return;
     }
     // An old-name file whose side won every clash is all in the map now (and this map's own side is in Forma's copy):
     // it goes to the trash like a clean merge, so no third file with the same central Node is left behind.
     if (free && !free()) {
-      this.s.tell(this.file.path, `${what}; it is open, so it stays.${note}`);
+      this.s.tell(this.file.path, `${what}; ${moved ? 'the old file' : 'it'} is open, so it stays.${note}`);
       return;
     }
     const gone = this.file.files.trash ? await this.file.files.trash(path).then(() => true, () => false) : false;
-    this.s.tell(this.file.path, `${what}${gone ? ' and moved to the trash' : '; it can be deleted'}.${note}`);
+    this.s.tell(this.file.path, `${what}${moved ? (gone ? ', and the old file is in the trash' : '; the old file can be deleted') : gone ? ' and moved to the trash' : '; it can be deleted'}.${note}`);
   }
 }

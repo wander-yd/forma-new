@@ -7,6 +7,7 @@ import { inTurn } from '../../src/core/files';
 import type { LinkFormat } from '../../src/moves/links';
 import { type BinHost, type DeletePlan, type Deleted, deleteFiles, planDelete, takeBack } from '../../src/moves/bin';
 import { bringFiles } from '../../src/moves/bringer';
+import { CameBack, bothWords } from '../../src/moves/cameback';
 import { copyFiles } from '../../src/moves/copier';
 import { type Ask, type Done, Mover, type Plan } from '../../src/moves/mover';
 import { type Found, type Move, dirOf, mayNotGo, nameOf, nameProblem, planBring, planCopy, planMove, planRename, type Refused, spelled } from '../../src/moves/plan';
@@ -40,6 +41,8 @@ export interface FileWorkHost {
   /** A file or folder went (deleted), or is there again (that taken back). */
   gone(g: Found): void;
   back(g: Found): Promise<void>;
+  /** Is the file at [path] in a tab? */
+  open(path: string): boolean;
   /** Does the list show this file? */
   shown(path: string): boolean;
   /** The list is read again. */
@@ -51,11 +54,17 @@ export interface FileWorkHost {
 const TARGETS = 'move-targets', TARGETS_KEPT = 5;
 /** How long "Moved … · Undo" stays (ms). */
 const UNDO_SHOWN = 10_000;
+/** How long it stays that a file is at two places (ms): nobody may be looking when it is found. */
+const BOTH_SHOWN = 60_000;
 /** A go that takes longer than this says that it is under way (ms). */
 const SLOW = 700;
 
 export class FileWork {
   readonly mover: Mover;
+  /** Files that sync brings back to where they were moved from. */
+  readonly cameBack: CameBack;
+  /** What was cut off is being done. */
+  private resuming = false;
   /** Folders made for the last go, the innermost first: taken away again with it when nothing else is in them. */
   private made: string[] = [];
 
@@ -75,7 +84,7 @@ export class FileWork {
       hold: (path, work) => inTurn(files, path, work),
       openAt: (path) => host.stores().openAt(path),
       settled: () => host.stores().settled(),
-      moved: (m) => host.moved(m),
+      moved: (m) => { this.cameBack.moved(m, this.resuming); host.moved(m); },
       undoable: () => host.stores().undoable(),
       followSteps: (path, change) => host.stores().followSteps(path, change),
       followMap: (path, moves, change) => host.stores().follow(path, moves, change),
@@ -86,6 +95,18 @@ export class FileWork {
       wait: (ms) => new Promise((ok) => { window.setTimeout(ok, ms); }),
       waits: (why) => this.say(`Forma: links could not be changed yet: ${why}`, 8000),
       followed: (done) => { const lines = leftWords({ ...done, left: [] }, true); if (lines.length > 0) host.say(lines.join(' '), 8000); },
+    });
+    this.cameBack = new CameBack({
+      all: () => files.walk(true),
+      readBytes: (path) => files.readBytes(path),
+      open: (path) => host.open(path) || host.stores().openAt(path).length > 0,
+      merge: async (from, into, change) => { const done = await host.stores().takeMoved(from, into, change); host.rescan(); return done; },
+      format: async () => (await this.rules()).format,
+      turn: (job) => this.mover.turn(job),
+      stay: (both) => host.say(bothWords(both), BOTH_SHOWN),
+      kept: { get: () => kept.get('moved') || null, set: (text) => kept.set('moved', text) },
+      wait: (ms) => new Promise((ok) => { window.setTimeout(ok, ms); }),
+      now: () => Date.now(),
     });
   }
 
@@ -180,7 +201,7 @@ export class FileWork {
       hold: (path, work) => this.mover.hold(path, work),
       exists: (path) => files.exists(path),
       gone: (g) => this.host.gone(g),
-      back: (g) => this.host.back(g),
+      back: (g) => { this.cameBack.own(g.path); return this.host.back(g); },
       places: (writes) => this.pageMarks([]).write(writes),
     };
   }
@@ -312,6 +333,7 @@ export class FileWork {
   /** [made] are new in the folder; Undo takes them away again. */
   private wasMade(made: Found[], words: string): void {
     this.mover.forget();
+    for (const m of made) this.cameBack.own(m.path);
     const later = this.mover.follower(); // (a copy whose title was changed since has another name)
     this.made = [];
     this.other = () => this.uncopy(made, later);
@@ -332,7 +354,8 @@ export class FileWork {
     let moved: Move[] = [];
     if (!this.host.kept.get('moving')) return moved;
     await this.told(async () => {
-      const done = await this.mover.resume();
+      this.resuming = true;
+      const done = await this.mover.resume().finally(() => { this.resuming = false; });
       if (!done) return;
       ({ moved } = done);
       if (moved.length > 0) this.say(`${doneWords(done)} (begun when Forma was open last)`, 8000);

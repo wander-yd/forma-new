@@ -55,6 +55,7 @@ class MovingFiles extends BrowserFiles {
     MovingFiles.bin.push(path);
     return true;
   }
+  async trash(path: string): Promise<void> { await this.toTrash(path); }
   async toTrash(path: string): Promise<string | null> {
     if (!(await this.exists(path))) return null;
     const name = path.slice(path.lastIndexOf('/') + 1);

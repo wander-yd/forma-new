@@ -118,6 +118,8 @@
     "src/menuitems.ts",
     "src/moves/bin.ts",
     "src/moves/bringer.ts",
+    "src/moves/cameback.samples.ts",
+    "src/moves/cameback.ts",
     "src/moves/copier.ts",
     "src/moves/disk.samples.ts",
     "src/moves/links.ts",
