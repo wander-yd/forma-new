@@ -333,7 +333,8 @@ try {
     await page.locator('.fw-menu-item', { hasText: /^Copy file$/ }).click();
     await said('Copied text.pdf');
     const clip = await powershell('(Get-Clipboard -Format FileDropList).FullName');
-    ok(clip === at('text.pdf'), `the file is on the computer's clipboard: ${clip}`);
+    // (The clipboard has the whole path; the one of the test's folder can be short, with ~1 in it.)
+    ok(clip !== '' && (await fs.realpath(clip)) === (await fs.realpath(at('text.pdf'))), `the file is on the computer's clipboard: ${clip}`);
 
     // A web address, pasted: its page is asked for its title (over the computer's own certificates).
     await line('Home').click();
