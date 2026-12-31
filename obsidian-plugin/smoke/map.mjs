@@ -283,7 +283,7 @@ await part('desktop', async () => {
     ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('note:Shopping')), ['Copy link', 'Connect to…', '---', 'Copy as outline', 'Move to…',
-    ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], 'Boundary', '---',
+    ['Turn into', ['Turn into Kanban', 'Split into Nodes', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], 'Boundary', '---',
     ['Branch', ['Show this only', '---', ['Select', ['All Floating Nodes', ...SELECT_ALL]]]],
     ['More', ['Edit', '---', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '---', 'Tags…']]], 'right-click a note (by its grip)');
   same(await m(() => map.selected()), ['note:Shopping'], 'right-click on a note\'s grip selects the note');
@@ -696,7 +696,7 @@ await part('phone', async () => {
   same(await m(() => map.selected()), ['note:Shopping'], 'phone: tapping a note selects it');
   same(await m(() => map.editing()), null, 'phone: …without editing it');
   await tapPill('⋮');
-  same(titles(await m(() => map.menu())), ['Tags…', '---', 'Show this only', '---', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], '---', 'Multi-select', ['More', ['Duplicate', '---', 'Boundary', '---', 'Copy as outline', 'Copy link', 'Connect to…']]], 'phone: ⋮ on a note');
+  same(titles(await m(() => map.menu())), ['Tags…', '---', 'Show this only', '---', 'Move to…', ['Turn into', ['Turn into Kanban', 'Split into Nodes', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], '---', 'Multi-select', ['More', ['Duplicate', '---', 'Boundary', '---', 'Copy as outline', 'Copy link', 'Connect to…']]], 'phone: ⋮ on a note');
   await m(() => map.closeMenu()); await settle();
 
   // dark menu actions, and undo / redo buttons

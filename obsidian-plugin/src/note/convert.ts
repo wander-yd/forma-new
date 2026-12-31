@@ -5,7 +5,7 @@ import { RawSheet, RawTopic, attached, findTopic, inSummary } from '../xmind';
 import { isFreeFrame } from '../framekey';
 import { docOf, holdsDoc, wordsHere } from '../dockey';
 import { parentOf, siblingsOf } from '../edit';
-import { NOTE_FLAG, isNoteAt, isNoteBox, noteOf, noteText, setNote, setNoteText } from './model';
+import { NOTE_FLAG, isNoteAt, isNoteBox, madeFromNote, noteOf, noteText, setNote, setNoteText } from './model';
 import { boardRoot, hasStructure, textToMap, textToTree, withRoot } from './parse';
 import { NUMBERS_KEY, SRC_KEY, srcOf } from './source';
 import { branchLines } from './write';
@@ -81,6 +81,37 @@ export function turnIntoMap(sheet: RawSheet, id: string, perParagraph = false): 
   const parts = withRoot(perParagraph ? textToMap(text, whole) : textToTree(text, true, false, whole));
   if (parts.length === 0) return [];
   return unfold(sheet, at, t, parts);
+}
+
+/** How far apart the floating Nodes go that a note was split into: a line or two each. */
+const SPLIT_LINE_OFFSET = 64;
+
+/** The lines of [t] as separate topics: a heading keeps the lines under it, no line goes under another. */
+const lineParts = (t: RawTopic): RawTopic[] => textToTree(noteText(t), true, true);
+
+/**
+ * A Node or note box holding several things to do, a line each (a batch typed into one capture): they can be split
+ * apart. Its title may hold the lines, or its note. Not one with Nodes under it, part of a summary, or made into one
+ * Node on purpose (Turn into one node: Back to note first).
+ */
+export function canSplitLines(root: RawTopic, id: string): boolean {
+  const t = findTopic(root, id);
+  if (!t || t === root || attached(t).length > 0 || inSummary(root, id) || isFreeFrame(t) || madeFromNote(t) || !/\n\s*\S/.test(noteText(t).trim())) return false;
+  const parts = lineParts(t);
+  return parts.length > 1 || parts.some((p) => attached(p).length > 0);
+}
+
+/**
+ * "Split into Nodes": each line becomes a Node of its own, side by side (a heading over lines stays their parent). The
+ * topic keeps its id and marks as the first of them; the others come right after it. "Back to note" on all of them
+ * gives the text back. Returns the ids of the top-level ones.
+ */
+export function splitLines(sheet: RawSheet, id: string): string[] {
+  const root = sheet.rootTopic;
+  const at = parentOf(root, id);
+  const t = findTopic(root, id);
+  if (!at || !t || !canSplitLines(root, id)) return [];
+  return unfold(sheet, at, t, lineParts(t), SPLIT_LINE_OFFSET);
 }
 
 /** A note that Turn into Kanban can work on: a Note Box with text. */
@@ -162,7 +193,7 @@ export function turnIntoCard(sheet: RawSheet, id: string): string[] {
 }
 
 /** The note [t] (at [at]) takes the first of [parts] as itself; the others go after it. Returns their ids. */
-function unfold(sheet: RawSheet, at: NonNullable<ReturnType<typeof parentOf>>, t: RawTopic, parts: RawTopic[]): string[] {
+function unfold(sheet: RawSheet, at: NonNullable<ReturnType<typeof parentOf>>, t: RawTopic, parts: RawTopic[], apart = SPLIT_MAP_OFFSET): string[] {
   const kept = t[KEEP_KEY] !== undefined ? keptOf(t) : null;
   parts.forEach((p, i) => {
     const s = srcOf(p);
@@ -178,7 +209,7 @@ function unfold(sheet: RawSheet, at: NonNullable<ReturnType<typeof parentOf>>, t
   delete t[NOTE_FLAG]; // a map now, not a note box
   if (at.list === 'detached') {
     const p = (t.position as { x: number; y: number } | undefined) ?? { x: 0, y: 0 };
-    rest.forEach((r, i) => { r.position = { x: p.x, y: p.y + SPLIT_MAP_OFFSET * (i + 1) }; });
+    rest.forEach((r, i) => { r.position = { x: p.x, y: p.y + apart * (i + 1) }; });
   }
   keepSpans(at.parent);
   siblingsOf(at).splice(at.index + 1, 0, ...rest);
