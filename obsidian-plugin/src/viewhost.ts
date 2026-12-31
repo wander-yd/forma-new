@@ -153,6 +153,8 @@ export type Command =
   | { do: 'add-files' }
   /** New note on empty space: an empty note box where the space was last pressed, typed in at once. */
   | { do: 'new-note' }
+  /** New Node on empty space: a floating Node where the space was last pressed, typed in at once. */
+  | { do: 'new-node' }
   /** New flowchart: a note box with a flowchart of one step, where the space was last pressed, its words typed at once. */
   | { do: 'new-flowchart' }
   /** Fit whole map: every Node and object in view. */
@@ -875,6 +877,22 @@ export class ViewHost implements StoreView {
     this.effects.render();
     this.settleDrawn(pending.before);
     this.store.changed(this);
+  }
+
+  /**
+   * A floating Node from beginNewNote that was typed in: its title (with what was picked while typing, as [setTitle]
+   * takes it) is written and it becomes one undo step back to before it existed.
+   */
+  commitNewNode(pending: PendingNote, title: string, picked?: Picked, place?: (t: RawTopic) => void): void {
+    if (!this.doc || !this.store || this.viewOnly) return;
+    const root = this.doc.sheets[0].rootTopic;
+    const t = findTopic(root, pending.id);
+    if (!t) return;
+    t.title = title;
+    const written = applyPicked(root, t, picked);
+    place?.(t);
+    this.commitNewNote(pending);
+    this.timeWritten(written);
   }
 
   undo(): void { this.step(false); }

@@ -15,7 +15,7 @@ import { EDITOR_WRAP_SLACK } from '../notelook';
 import { noteText, setNoteText } from '../note';
 import { deleteTopics, newId } from '../edit';
 import { addLine } from '../connectors';
-import { addNoteAt } from '../newnote';
+import { addNodeAt, addNoteAt } from '../newnote';
 import { textareaCaretRect } from './caret';
 import { NoteEditor } from '../note/editor';
 import { newFlowchart } from '../note/diagram';
@@ -155,7 +155,7 @@ export interface EditingSurface {
 }
 
 export class Editing {
-  /** A note just made by a double tap and not typed in yet. */
+  /** A note just made by a double tap, or a Node made by New Node, and not typed in yet. */
   private pendingNote: PendingNote | null = null;
   /** The open editor's element, if any (moved with the map when the keyboard opens): a text box, or the note editor's. */
   private editingInput: HTMLElement | null = null;
@@ -480,6 +480,20 @@ export class Editing {
    */
   newNoteAt(p: { x: number; y: number }, from?: string): void { this.newNote(p, '', from); }
 
+  /**
+   * New Node on empty space at [p] (map-view coordinates): an empty floating Node centred there, open for typing. As with
+   * a new note, nothing is recorded until something is typed: an empty one goes away, one with words is one undo step.
+   */
+  newNodeAt(p: { x: number; y: number }): void {
+    const host = this.view.host;
+    if (!host.doc || host.viewOnly) return;
+    host.finishEditing?.(true);
+    this.view.cancelReveal();
+    host.bus.emit('change');
+    const centre = this.view.viewport.toWorld(p);
+    this.openPending(host.beginNewNote((sheet) => addNodeAt(sheet, centre)));
+  }
+
   /** New flowchart: the same with a flowchart of one step in it, whose words are typed at once. It stays as it is made. */
   newFlowchartAt(p: { x: number; y: number }): void {
     if (this.newNote(p, newFlowchart())) this.richEditor?.typeFirstStep();
@@ -494,7 +508,11 @@ export class Editing {
 
   /** A new note with [text] in it at [p], open for typing. */
   private newNote(p: { x: number; y: number }, text: string, from?: string): boolean {
-    const pending = this.addNewNote(p, text, from);
+    return this.openPending(this.addNewNote(p, text, from));
+  }
+
+  /** Opens the note or Node just made ([pending]) for typing; false when there is none, or it cannot be shown. */
+  private openPending(pending: PendingNote | null): boolean {
     if (!pending) return false;
     this.pendingNote = pending;
     this.view.render();
@@ -530,7 +548,7 @@ export class Editing {
     return pending;
   }
 
-  /** Takes a new note that was never typed in out of the sheet, leaving no undo step. */
+  /** Takes a new note or Node that was never typed in out of the sheet, leaving no undo step. */
   private discardPendingNote(): void {
     const host = this.view.host;
     const pending = this.pendingNote;
@@ -539,6 +557,16 @@ export class Editing {
     host.dropNewNote(pending);
     this.view.render();
     this.view.updateChrome(); // the dark menu was drawn for the note that is gone
+  }
+
+  /**
+   * The title typed in Node [id] that New Node just made: it is made with it, as one undo step. Nothing typed, or Escape
+   * ([save] false), and it goes away without a trace.
+   */
+  private typedNewNode(pending: PendingNote, text: string, save: boolean, picked?: Picked, place?: (t: RawTopic) => void): void {
+    if (!save || (text.trim() === '' && !picked)) { this.discardPendingNote(); return; }
+    this.pendingNote = null;
+    this.view.host.commitNewNode(pending, text, picked, place);
   }
 
   /**
@@ -804,7 +832,9 @@ export class Editing {
         container.focus({ preventScroll: true });
       }
       this.view.updateChrome();
-      if (save && (text !== box.title || picked)) host.setTitle(box.id, text, picked);
+      const made = this.pendingNote?.id === box.id ? this.pendingNote : null;
+      if (made) this.typedNewNode(made, text, save, picked);
+      else if (save && (text !== box.title || picked)) host.setTitle(box.id, text, picked);
       else this.view.render(); // show the topic's own text again
     };
     // Enter, as in Xmind (the XMind research notes (not published)): hardware Enter finishes,
@@ -1082,7 +1112,9 @@ export class Editing {
       // Give the keys back to the map; not when the focus went somewhere else on purpose.
       if (hadFocus || doc.activeElement === doc.body) container.focus({ preventScroll: true });
       this.view.updateChrome();
+      const made = title && this.pendingNote?.id === box.id ? this.pendingNote : null;
       if (!asTitle) this.typed(box.id, text, initial, save, { x: box.x, y: box.y }, picked);
+      else if (made) this.typedNewNode(made, text, save, picked, keepCorner);
       else if (title && save && (text !== initial || picked)) host.setTitle(box.id, text, picked, keepCorner);
       else if (!title && save && ((touched && text !== initial && text.trim() !== '') || picked)) host.setTitle(box.id, text.trim() === '' ? initial : text, picked, keepCorner); // clearing the table (or the note) keeps the old title (conservative)
       else this.view.render(); // show the Node's own title again
