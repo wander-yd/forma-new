@@ -94,6 +94,18 @@ assert.deepEqual(sendable(source().rootTopic, ['root', 'a', 'a1', 'n']), ['a', '
   assert.equal(got.topics[0].formaOut, undefined);
 }
 
+// Another Boundary changed since the move does not keep the one the move took away from coming back.
+{
+  const two = (): RawSheet => { const x = source(); findTopic(x.rootTopic, 'inbox')!.boundaries = [{ id: 'f', range: '(0,0)' }, { id: 'g', range: '(2,2)' }]; return x; };
+  const from = two();
+  const sent = takeToSend(from, ['a']);
+  findTopic(from.rootTopic, 'inbox')!.boundaries = [{ id: 'g', range: '(1,1)' }]; // as the map notes it once settled
+  noteFrames(from, sent);
+  findTopic(from.rootTopic, 'inbox')!.boundaries = [{ id: 'g', range: '(0,1)' }]; // and changed since
+  assert.ok(giveBack(from, sent));
+  assert.deepEqual((findTopic(from.rootTopic, 'inbox')!.boundaries as { id: string; range: string }[]).map((f) => [f.id, f.range]), [['g', '(0,1)'], ['f', '(0,0)']]);
+}
+
 // What cannot go.
 {
   const s = source();
@@ -149,6 +161,31 @@ void (async () => {
     const writer = new DoorFiles({ files, stores, exists: (p) => map.has(p), known: () => [], notice: (m) => told.push(m) });
     assert.equal(await writer.sendBack('Todo.forma', gone!), 'back');
     assert.deepEqual(frames(), [['f', '(0,1)']], `the Boundary is round a and b again (${ids.join()})`);
+    stores.release(open);
+  }
+  // A line drawn on the other page to what was put there since: Undo would take it away, so it is refused.
+  {
+    put('Todo.forma', source());
+    put('Work.forma', other());
+    const stores = new MapStores(files, () => {});
+    const writer = new DoorFiles({ files, stores, exists: (p) => map.has(p), known: () => [], notice: (m) => told.push(m) });
+    const made = (await writer.sendInto('Work.forma', 'w', takeToSend(source(), ['a', 'b'])))!;
+    assert.ok(await writer.stillThere('Work.forma', made), 'the line that came along is part of what was put');
+    const open = await stores.openWhole('Work.forma');
+    open.edit((doc) => { doc.sheets[0].relationships = [...(doc.sheets[0].relationships as unknown[]), { id: 'new', end1Id: 'b', end2Id: 'w' }]; return true; });
+    assert.ok(!(await writer.stillThere('Work.forma', made)), 'a new line: changed since');
+    stores.release(open);
+  }
+  // An Inbox made for them that was named or marked since stays, empty.
+  {
+    put('Work.forma', other());
+    const stores = new MapStores(files, () => {});
+    const writer = new DoorFiles({ files, stores, exists: (p) => map.has(p), known: () => [], notice: (m) => told.push(m) });
+    const made = (await writer.sendInto('Work.forma', null, takeToSend(source(), ['c'])))!;
+    const open = await stores.openWhole('Work.forma');
+    open.edit((doc) => { findTopic(doc.sheets[0].rootTopic, made.inbox!)!.labels = ['later']; return true; });
+    assert.ok(await writer.unsend('Work.forma', made));
+    assert.deepEqual(titles(there('Work.forma')), ['Week', 'Inbox']);
     stores.release(open);
   }
   console.log('ok - the other page is written, and Undo takes it out again');

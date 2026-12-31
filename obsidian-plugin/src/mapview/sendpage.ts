@@ -54,7 +54,7 @@ export async function sendToPage(s: SendDeps, path: string, ids: string[]): Prom
   if (!branches) return;
   const name = fileLabel(path);
   const items: BranchItem[] = [{ id: INBOX_ID, title: INBOX, path: `${name} › ${INBOX}` }, ...branches.map((b) => ({ ...b, path: `${name} › ${b.path}` }))];
-  await pickBranch(s.dialogs, path, items, (item) => { void send(s, here, path, item, ids); }, `Where on ${name}? (type a branch)`);
+  await pickBranch(s.dialogs, path, items, (item) => { void send(s, here, path, item, ids); }, `Where on ${name}? (type a branch)`, INBOX_ID);
 }
 
 async function send(s: SendDeps, here: string, path: string, to: BranchItem, ids: string[]): Promise<void> {
@@ -91,10 +91,10 @@ async function send(s: SendDeps, here: string, path: string, to: BranchItem, ids
     return;
   }
   const undo = async (): Promise<void> => {
-    if (!(await s.doorFiles.stillThere(path, got))) { said(`Forma: they were changed on ${fileLabel(path)} since; nothing was undone`); return; }
+    if (!(await s.doorFiles.stillThere(path, got))) { said(`Forma: they were changed on ${fileLabel(path)} since, or it cannot be opened; nothing was undone`); return; }
     // Back here first, then away from there.
     const back = await s.doorFiles.sendBack(here, sent);
-    if (back === 'no') { said('Forma: their place here is gone; nothing was undone'); return; }
+    if (back === 'no') { said('Forma: they could not be put back here (their place is gone, or this map cannot be changed); nothing was undone'); return; }
     if (back === 'unsaved') { said(`Forma: they are back here but this map could not be saved; ${fileLabel(path)} keeps them too`); return; }
     said((await s.doorFiles.unsend(path, got)) ? 'Forma: moved back' : `Forma: they are back here; ${fileLabel(path)} could not be saved and may still have them`);
   };

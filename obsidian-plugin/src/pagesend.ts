@@ -93,7 +93,14 @@ export function noteFrames(sheet: RawSheet, sent: Sent): void {
 }
 
 /** What [sheet] got: the Nodes as they stand there now, and the Inbox it had to make for them. */
-export interface Received { ids: string[]; topics: RawTopic[]; inbox: string | null }
+export interface Received {
+  ids: string[];
+  topics: RawTopic[];
+  inbox: string | null;
+  /** The lines to them and that Inbox as they were once written (store/doorfiles.ts): Undo looks for a change since. */
+  lines?: string;
+  inboxAs?: string;
+}
 
 /**
  * Puts what was [sent] at the end of Node [branch] of [sheet], or of its Inbox (null, or a branch that is gone: null
@@ -129,6 +136,22 @@ function allIds(t: RawTopic): string[] {
 }
 
 /**
+ * The Boundaries of [parent] as they were [before] the move, where nothing changed them since the move left them as
+ * [after]: what was changed, added or removed since stays as it is.
+ */
+function giveFrames(parent: RawTopic, before: Json[], after: Json[] | undefined): void {
+  const now = parent.boundaries as Json[] | undefined;
+  const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+  if (same(now, after)) { parent.boundaries = clone(before); return; }
+  const was = new Map(before.map((f) => [f.id, f])), left = new Map((after ?? []).map((f) => [f.id, f]));
+  const have = new Set((now ?? []).map((f) => f.id));
+  parent.boundaries = clone([
+    ...(now ?? []).map((f) => (same(f, left.get(f.id)) ? was.get(f.id) ?? f : f)),
+    ...before.filter((f) => !left.has(f.id) && !have.has(f.id)), // taken away by the move
+  ]);
+}
+
+/**
  * Puts what was [sent] back where it stood in [sheet] (Undo). False, and nothing changes, when a place it needs is gone
  * or one of the Nodes is there already.
  */
@@ -143,12 +166,7 @@ export function giveBack(sheet: RawSheet, sent: Sent): boolean {
     const list = ((parent.children as Record<string, RawTopic[]>)[p.list] ??= []);
     list.splice(Math.min(p.index, list.length), 0, clone(p.topic));
   }
-  for (const f of sent.frames) {
-    const parent = findTopic(root, f.parent)!;
-    // (Changed since the Nodes left: what is there now stays.)
-    if (JSON.stringify(parent.boundaries) !== JSON.stringify(f.after)) continue;
-    parent.boundaries = clone(f.before);
-  }
+  for (const f of sent.frames) giveFrames(findTopic(root, f.parent)!, f.before, f.after);
   const lines = [...sent.relationships, ...sent.cut];
   if (lines.length > 0) sheet.relationships = [...((sheet.relationships as Json[] | undefined) ?? []), ...clone(lines)];
   return true;

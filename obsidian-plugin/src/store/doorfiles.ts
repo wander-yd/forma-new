@@ -7,7 +7,7 @@
 // mapview/doors.ts decides what moves; this says how a file takes it. No page, no Obsidian (FS14).
 
 import type { Files } from '../core/files';
-import { type RawSheet, type RawTopic, type XmindDoc, attached, findTopic } from '../xmind';
+import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind';
 import { readMap } from '../forma';
 import { fileLabel } from '../door';
 import { type Branches, addBranches, idsIn, takeByIds } from '../doormove';
@@ -18,6 +18,7 @@ import { fileWith } from './fold';
 import { DOC_KEY, OPEN_KEY } from '../dockey';
 import { forgetGone, keepAllSpans } from '../spans';
 import { canon } from './merge';
+import { endsAlong, linesOf } from '../connectors';
 import type { MapStore } from './mapstore';
 
 /** What the files of a move need from the plugin. */
@@ -61,13 +62,23 @@ export function editOther(store: MapStore, edit: (doc: XmindDoc) => boolean): bo
   return changed;
 }
 
-/** Takes the Nodes [got] out of [doc] again, and the Inbox made for them when nothing else is in it. */
+/** The lines of [sheet] with an end in [topics], to compare. */
+function linesTo(sheet: RawSheet, topics: RawTopic[]): string {
+  const inside = endsAlong(topics);
+  return canon(linesOf(sheet).filter((r) => inside.has(r.end1Id as string) || inside.has(r.end2Id as string)));
+}
+
+/** A Node as it stands apart from what is under it, to compare. */
+const bare = (t: RawTopic): string => canon({ ...t, children: null });
+
+/** Takes the Nodes [got] out of [doc] again, and the Inbox made for them when it is empty and as it was made. */
 function unreceive(doc: XmindDoc, got: Received): boolean {
   const sheet = doc.sheets[0];
   const out = takeByIds(sheet, got.ids).topics.length > 0;
   if (got.inbox !== null) {
     const inbox = findTopic(sheet.rootTopic, got.inbox);
-    if (inbox && attached(inbox).length === 0 && !inbox.notes) takeByIds(sheet, [got.inbox]);
+    const empty = (t: RawTopic): boolean => !Object.values(t.children ?? {}).some((l) => Array.isArray(l) && l.length > 0);
+    if (inbox && empty(inbox) && (got.inboxAs === undefined || bare(inbox) === got.inboxAs)) takeByIds(sheet, [got.inbox]);
   }
   return out;
 }
@@ -191,6 +202,10 @@ export class DoorFiles {
         this.d.notice(`Forma: could not save ${fileLabel(path)}; nothing was moved`);
         return null;
       }
+      const sheet = store.doc.sheets[0];
+      made.lines = linesTo(sheet, made.topics);
+      const inbox = made.inbox === null ? null : findTopic(sheet.rootTopic, made.inbox);
+      if (inbox) made.inboxAs = bare(inbox);
       return made;
     } finally {
       this.d.stores.release(store);
@@ -199,7 +214,15 @@ export class DoorFiles {
 
   /** Are the Nodes [got] still in the map file [path] as they were put there (an Undo takes them out again)? */
   async stillThere(path: string, got: Received): Promise<boolean> {
-    return this.sameThere(path, { topics: got.topics, relationships: [] });
+    if (!(await this.sameThere(path, { topics: got.topics, relationships: [] }))) return false;
+    let store: MapStore;
+    try { store = await this.d.stores.open(path); } catch { return false; }
+    try {
+      // (A line drawn to one of them since would go with them.)
+      return linesTo(store.doc.sheets[0], got.topics) === got.lines;
+    } finally {
+      this.d.stores.release(store);
+    }
   }
 
   /**
