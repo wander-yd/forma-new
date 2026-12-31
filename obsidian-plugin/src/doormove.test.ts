@@ -57,7 +57,7 @@ const text = (v: unknown): string => JSON.stringify(v);
     assert.equal(canBeDoor(r, 'ra'), false, 'nor is it made a door');
   }
   assert.equal(canMoveOut(root, 'root'), false, 'not the central Node');
-  assert.equal(canMoveOut(root, 'y'), false, 'nothing to move');
+  assert.equal(canMoveOut(root, 'y'), true, 'a Node with no branches can have a file of its own too (owner: "how to make door own file")');
   assert.equal(canMoveOut(root, 'kb'), false, 'a board keeps its lanes');
   assert.equal(canMoveOut(root, 'lane'), false, 'a lane stays with its board');
   // A board that was closed (Back to note, Turn into Mind Map) keeps its settings but is no board now.
@@ -68,6 +68,17 @@ const text = (v: unknown): string => JSON.stringify(v);
   findTopic(root, 'pub')![DOOR_KEY] = { file: 'Pub.forma', id: 'x' };
   assert.equal(canMoveOut(root, 'pub'), false, 'a door already');
   assert.equal(canMoveOut(root, 'nope'), false);
+}
+{
+  // A leaf: nothing is taken out, the Node is left as it was, and the new page has its title and nothing on it.
+  const sheet = academic();
+  const before = JSON.stringify(sheet);
+  const taken = takeBranches(sheet, 'y')!;
+  assert.deepEqual(taken.topics, []);
+  assert.equal(JSON.stringify(sheet), before, 'the Node does not change');
+  const file = fileWith(readMap(newFormaPage()), 'Dr Y', taken);
+  assert.equal(file.sheets[0].rootTopic.title, 'Dr Y');
+  assert.equal(isEmptyFile(file.sheets[0]), true);
 }
 {
   // Boundaries and summaries over the branches no longer hide the move (boundary-summary.md, B6). A Boundary goes

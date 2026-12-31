@@ -280,7 +280,7 @@ await part('desktop', async () => {
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('A1')), ['Add link…', 'Copy link', 'Connect to…', '---', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into Markdown file']], ['Add view', ['Kanban', 'Daywheel']], 'Boundary', 'Summary', '---', WHEN, 'Reference', '---',
     ['Select', ['All Siblings', 'All Same Level Nodes', ...SELECT_ALL]],
-    ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Make it a door to a file…']]], 'right-click a subtopic');
+    ['More', [...KEYS, STATUS, PRIORITY, 'Tags…', '---', 'Move to its own file', 'Make it a door to a file…']]], 'right-click a subtopic');
   await m(() => map.closeMenu()); await settle();
   same(titles(await menuOn('note:Shopping')), ['Copy link', 'Connect to…', '---', 'Copy as outline', 'Move to…',
     ['Turn into', ['Turn into Kanban', 'Split into Nodes', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], 'Boundary', '---',
