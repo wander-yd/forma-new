@@ -26,9 +26,12 @@ export function rememberBranch(file: string, id: string): void {
   }
 }
 
-/** Opens the picker for map [file]; [onPick] runs with the chosen branch. [placeholder] is the hint in the empty search box. */
-export function pickBranch(dialogs: Dialogs, file: string, items: BranchItem[], onPick: (item: BranchItem) => void, placeholder: string): Promise<void> {
-  const recent = recentBranches(file);
+/**
+ * Opens the picker for map [file]; [onPick] runs with the chosen branch. [placeholder] is the hint in the empty search
+ * box. [top]: the id that stays above what was picked lately.
+ */
+export function pickBranch(dialogs: Dialogs, file: string, items: BranchItem[], onPick: (item: BranchItem) => void, placeholder: string, top?: string): Promise<void> {
+  const recent = [...(top === undefined ? [] : [top]), ...recentBranches(file)];
   return dialogs.open({
     build(el, close) {
       const input = el.appendChild(el.ownerDocument.createElement('input'));

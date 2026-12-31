@@ -7,13 +7,18 @@
 // mapview/doors.ts decides what moves; this says how a file takes it. No page, no Obsidian (FS14).
 
 import type { Files } from '../core/files';
-import type { RawSheet, RawTopic, XmindDoc } from '../xmind';
+import { type RawSheet, type RawTopic, type XmindDoc, findTopic } from '../xmind';
 import { readMap } from '../forma';
 import { fileLabel } from '../door';
 import { type Branches, addBranches, idsIn, takeByIds } from '../doormove';
+import { type Received, type Sent, giveBack, receive } from '../pagesend';
+import { type BranchItem, branchList } from '../branchpick';
+import { INBOX, inboxOf } from '../capture';
+import { fileWith } from './fold';
 import { DOC_KEY, OPEN_KEY } from '../dockey';
 import { forgetGone, keepAllSpans } from '../spans';
 import { canon } from './merge';
+import { endsAlong, linesOf } from '../connectors';
 import type { MapStore } from './mapstore';
 
 /** What the files of a move need from the plugin. */
@@ -55,6 +60,27 @@ export function editOther(store: MapStore, edit: (doc: XmindDoc) => boolean): bo
   const changed = store.edit(edit);
   if (changed) store.restartUndo();
   return changed;
+}
+
+/** The lines of [sheet] with an end in [topics], to compare. */
+function linesTo(sheet: RawSheet, topics: RawTopic[]): string {
+  const inside = endsAlong(topics);
+  return canon(linesOf(sheet).filter((r) => inside.has(r.end1Id as string) || inside.has(r.end2Id as string)));
+}
+
+/** A Node as it stands apart from what is under it, to compare. */
+const bare = (t: RawTopic): string => canon({ ...t, children: null });
+
+/** Takes the Nodes [got] out of [doc] again, and the Inbox made for them when it is empty and as it was made. */
+function unreceive(doc: XmindDoc, got: Received): boolean {
+  const sheet = doc.sheets[0];
+  const out = takeByIds(sheet, got.ids).topics.length > 0;
+  if (got.inbox !== null) {
+    const inbox = findTopic(sheet.rootTopic, got.inbox);
+    const empty = (t: RawTopic): boolean => !Object.values(t.children ?? {}).some((l) => Array.isArray(l) && l.length > 0);
+    if (inbox && empty(inbox) && (got.inboxAs === undefined || bare(inbox) === got.inboxAs)) takeByIds(sheet, [got.inbox]);
+  }
+  return out;
 }
 
 export class DoorFiles {
@@ -129,6 +155,107 @@ export class DoorFiles {
         return 'failed';
       }
       return 'added';
+    } finally {
+      this.d.stores.release(store);
+    }
+  }
+
+  /**
+   * The branches of page [path] that Move to… offers under its Inbox (not those whose words are in an .md); null, said,
+   * when the page cannot be written.
+   */
+  async branchesFor(path: string): Promise<BranchItem[] | null> {
+    let store: MapStore;
+    try { store = await this.d.stores.open(path); } catch { this.d.notice(`Forma: cannot open ${fileLabel(path)}`); return null; }
+    try {
+      if (store.readOnly) { this.d.notice(`Forma: ${fileLabel(path)} is a read-only copy; nothing can be moved there`); return null; }
+      const root = store.doc.sheets[0].rootTopic;
+      return branchList(root, []).filter((b) => b.id !== root.id && b.title.toLowerCase() !== INBOX.toLowerCase() && fileWith(root, b.id) === null);
+    } finally {
+      this.d.stores.release(store);
+    }
+  }
+
+  /**
+   * Move to… another page: puts what was [sent] into branch [branch] (null: its Inbox) of the map file [path] and waits
+   * until it is written. Null, said, when it could not: nothing is left there then.
+   */
+  async sendInto(path: string, branch: string | null, sent: Sent): Promise<Received | null> {
+    let store: MapStore;
+    try { store = await this.d.stores.open(path); } catch { this.d.notice(`Forma: cannot open ${fileLabel(path)}; nothing was moved`); return null; }
+    try {
+      if (store.readOnly) { this.d.notice(`Forma: ${fileLabel(path)} is a read-only copy; nothing was moved`); return null; }
+      const have = idsIn([store.doc.sheets[0].rootTopic]);
+      if ([...idsIn(sent.topics)].some((x) => have.has(x))) { this.d.notice(`Forma: ${fileLabel(path)} has some of these Nodes already; nothing was moved`); return null; }
+      // Words that are in an .md are not written from here (the list leaves such branches out; the Inbox is checked too).
+      const probe = JSON.parse(JSON.stringify(store.doc.sheets[0].rootTopic)) as RawTopic;
+      const target = branch ?? inboxOf(probe, { x: 0, y: 0 });
+      if (fileWith(probe, target) !== null) { this.d.notice(`Forma: that branch of ${fileLabel(path)} is a Markdown file; pick another one. Nothing was moved`); return null; }
+      const failed = store.saver.failures;
+      let got: Received | null = null;
+      editOther(store, (doc) => { got = receive(doc.sheets[0], branch, sent); return got !== null; });
+      const made = got as Received | null;
+      if (!made) { this.d.notice(`Forma: that branch of ${fileLabel(path)} is not there any more; nothing was moved`); return null; }
+      await store.idle();
+      if (store.saver.failures > failed) {
+        editOther(store, (doc) => unreceive(doc, made));
+        this.d.notice(`Forma: could not save ${fileLabel(path)}; nothing was moved`);
+        return null;
+      }
+      const sheet = store.doc.sheets[0];
+      made.lines = linesTo(sheet, made.topics);
+      const inbox = made.inbox === null ? null : findTopic(sheet.rootTopic, made.inbox);
+      if (inbox) made.inboxAs = bare(inbox);
+      return made;
+    } finally {
+      this.d.stores.release(store);
+    }
+  }
+
+  /** Are the Nodes [got] still in the map file [path] as they were put there (an Undo takes them out again)? */
+  async stillThere(path: string, got: Received): Promise<boolean> {
+    if (!(await this.sameThere(path, { topics: got.topics, relationships: [] }))) return false;
+    let store: MapStore;
+    try { store = await this.d.stores.open(path); } catch { return false; }
+    try {
+      // (A line drawn to one of them since would go with them.)
+      return linesTo(store.doc.sheets[0], got.topics) === got.lines;
+    } finally {
+      this.d.stores.release(store);
+    }
+  }
+
+  /**
+   * Takes what [sendInto] put into [path] out again, with the Inbox it made if that is empty then, and waits for the save.
+   * False when the file may still hold them.
+   */
+  async unsend(path: string, got: Received): Promise<boolean> {
+    let store: MapStore;
+    try { store = await this.d.stores.open(path); } catch { return false; }
+    try {
+      if (store.readOnly) return false;
+      const failed = store.saver.failures;
+      editOther(store, (doc) => unreceive(doc, got));
+      await store.idle();
+      return store.saver.failures <= failed;
+    } finally {
+      this.d.stores.release(store);
+    }
+  }
+
+  /**
+   * Puts what was [sent] back where it stood in the map file [path] and waits until it is written: 'back'; 'no' when its
+   * place is gone (nothing changed); 'unsaved' when it is back in the map but could not be written.
+   */
+  async sendBack(path: string, sent: Sent): Promise<'back' | 'no' | 'unsaved'> {
+    let store: MapStore;
+    try { store = await this.d.stores.open(path); } catch { return 'no'; }
+    try {
+      if (store.readOnly) return 'no';
+      const failed = store.saver.failures;
+      if (!editOther(store, (doc) => giveBack(doc.sheets[0], sent))) return 'no';
+      await store.idle();
+      return store.saver.failures <= failed ? 'back' : 'unsaved';
     } finally {
       this.d.stores.release(store);
     }
