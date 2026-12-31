@@ -132,7 +132,7 @@ export class ScreenCommands {
   private noteAction(a: NoteAction, sheet: RawSheet, id: string, ids: string[]): string | null {
     const had = new Set((detachedOf(sheet.rootTopic)).map((t) => t.id));
     const next = a.run(sheet, id, ids);
-    if (next === null || (a.key !== 'map' && a.key !== 'paragraphs')) return next;
+    if (next === null || (a.key !== 'split' && a.key !== 'map' && a.key !== 'paragraphs')) return next;
     // The note's own spot first, then the parts split off after it, each below the one before.
     const made = detachedOf(sheet.rootTopic).map((t) => t.id).filter((x) => x === id || !had.has(x));
     placeClear(sheet, made.map((x) => [x]), () => this.s.mapLayout(sheet.rootTopic));

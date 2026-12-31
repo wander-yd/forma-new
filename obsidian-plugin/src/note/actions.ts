@@ -6,11 +6,11 @@ import { RawSheet, RawTopic, findTopic } from '../xmind';
 import { noteText } from './model';
 import { srcOf } from './source';
 import {
-  canTurnIntoMap, canTurnIntoNote, canTurnIntoTopic, noteHasStructure, turnIntoMap, turnIntoNote, turnIntoTopic,
+  canSplitLines, canTurnIntoMap, canTurnIntoNote, canTurnIntoTopic, noteHasStructure, splitLines, turnIntoMap, turnIntoNote, turnIntoTopic,
 } from './convert';
 
 export interface NoteAction {
-  key: 'map' | 'paragraphs' | 'topic' | 'note';
+  key: 'split' | 'map' | 'paragraphs' | 'topic' | 'note';
   title: string;
   /** Obsidian icon name. */
   icon: string;
@@ -30,6 +30,11 @@ function lineCount(root: RawTopic, id: string): number {
 
 /** All the actions, in menu order. */
 export const NOTE_ACTIONS: readonly NoteAction[] = [
+  {
+    key: 'split', title: 'Split into Nodes', icon: 'list',
+    when: (root, id) => canSplitLines(root, id),
+    run: (sheet, id) => splitLines(sheet, id)[0] ?? null,
+  },
   {
     key: 'map', title: 'Turn into mind map', icon: 'network',
     // Needs a list, heading or indent to build a tree from.
