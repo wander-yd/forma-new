@@ -996,6 +996,11 @@ const map = {
       clock: () => ({ now: 10, start: 0 }),
       ...(withFiles ? { pictures: { url: () => null, natural: () => null }, pastePictures: (fs: File[]) => linesFor(svc, incomingFiles(fs, new Date()), 'Map.forma', (m) => { notices.push(m); }) } : {}),
       otherTags: async () => ['Waiting', 'Home'],
+      existing: {
+        master: 'Map.forma',
+        entries: () => (sc as unknown as { linkFiles: LinkFiles }).linkFiles.index.searchEntries(),
+        open: (file: string, id: string) => { notices.push(`Open ${file} ${titleOf(id)}`); },
+      },
       links: captureLinks((sc as unknown as { vaultPlatform: VaultPlatform }).vaultPlatform, (sc as unknown as { linkFiles: LinkFiles }).linkFiles.index, 'Map.forma'),
       onSave: async (t, b, tags, priority, time) => {
         const r = xv.captureHere(t, b?.id ?? null, tags, priority, time);

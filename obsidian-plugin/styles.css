@@ -1455,6 +1455,12 @@ body {
 .forma-inline-row { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; border-radius: 6px; cursor: pointer; }
 .forma-inline-row.is-selected { background: var(--forma-background-modifier-hover); }
 .forma-inline-note { margin-left: auto; font-size: 12px; opacity: .7; }
+/* What "#word" finds in quick capture, under the tags: a name, where it is, and what a press does. */
+.forma-inline-words { display: flex; flex-direction: column; min-width: 0; }
+.forma-inline-words > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.forma-inline-words > small { font-size: 12px; opacity: .7; }
+.forma-inline-more > .forma-inline-note { flex: none; }
+.forma-inline-row:not(.forma-inline-more) + .forma-inline-more { border-top: 1px solid var(--forma-background-modifier-border); border-top-left-radius: 0; border-top-right-radius: 0; }
 .forma-linklist { max-width: min(360px, calc(100% - 8px)); }
 .forma-linklist .forma-inline-label { flex: none; max-width: 70%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .forma-linklist .forma-inline-note { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
