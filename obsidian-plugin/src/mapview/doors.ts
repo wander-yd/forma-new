@@ -302,7 +302,7 @@ export class Doors {
     const index = this.d.index();
     await index.readAll();
     const files = index.knownFiles().filter((f) => f.path !== here && f.peek !== null);
-    if (files.length === 0) { this.d.notice('Forma: there is no other Forma file yet'); return; }
+    if (files.length === 0) { this.d.notice(`Forma: there is no other Forma file yet${this.canMoveOut(id) ? '; More ▸ Move to its own file makes one' : ''}`); return; }
     const items: BranchItem[] = files.map((f) => ({ id: f.path, title: doorTitle(f.peek!, f.path), path: f.path }));
     this.d.pick(items, (item) => {
       const f = files.find((x) => x.path === item.id);
@@ -325,7 +325,7 @@ export class Doors {
     // (Not from a read-only copy: what it gives up would stay in it on disk, so the Nodes would be in two files.
     // Nor with Boundaries or summaries over them: those stay with their Nodes, under the door.)
     const spanned = spansOf(t).length > 0 || summariesOf(t).length > 0;
-    const parts = !doorOf(t) && !spanned && !this.readOnly() && canMoveOut(sheet.rootTopic, id) ? branchesOf(sheet, id) : null;
+    const parts = !doorOf(t) && !spanned && !this.readOnly() && attached(t).length > 0 && canMoveOut(sheet.rootTopic, id) ? branchesOf(sheet, id) : null;
     // Put in that file by this (taken out again when the door is not made); false when it had them all already.
     let added = false;
     if (parts) {
@@ -468,7 +468,8 @@ export class Doors {
    * "Move to its own file": Node [id]'s branches go into a new Forma file beside this one (named after the Node, its
    * central Node has the Node's title), and the Node stays here as a door to it. The new file is written and read back
    * before anything leaves this map, so a crash leaves the branches in both files, never in none. No undo step: the
-   * map's undo starts again here, and Bring back into this map is the way back.
+   * map's undo starts again here, and Bring back into this map is the way back. A Node with no branches gets an empty
+   * page: nothing leaves this map, so making the door is an ordinary undo step (the file stays).
    */
   moveOut(id: string): Promise<void> { return this.queue(() => this.doMoveOut(id)); }
 
@@ -502,10 +503,12 @@ export class Doors {
       return id;
     });
     if (!ok) { await this.d.files.discard(path); this.d.notice('Forma: the branch changed meanwhile; nothing was moved'); return; }
-    this.d.restartUndo();
+    const moved = parts.topics.length > 0;
+    if (moved) this.d.restartUndo();
     this.peeks.set(path, peek);
     this.looks.set(id, lookOf(path, peek));
     this.d.render();
+    if (!moved) { this.d.notice(`Forma: new file ${fileLabel(path)} made for this Node`); return; }
     // The move is done once this map is on disk without them: until then both files have them there.
     if (!(await savedOf(saves, failedBefore))) { this.d.notice(`Forma: this map could not be saved; its file still has the branches moved to ${fileLabel(path)}`); return; }
     this.d.notice(`Forma: moved to ${fileLabel(path)}${this.sprintNote(parts)}${UNDO_NOTE}`);

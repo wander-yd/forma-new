@@ -10,6 +10,7 @@ import type { RawSheet, RawTopic, XmindDoc } from './xmind';
 import { attached, detachedOf, findTopic } from './xmind';
 import { bracketsOn, endsAlong, endsIn, lineKey, linesOf, linesWaiting, linesWithin, moveEnds } from './connectors';
 import { ENDS_KEY, doorOf } from './doorkey';
+import { canBeDoor } from './door';
 import { docOf } from './dockey';
 import { isNoteBox, noteOf, setNote } from './note/model';
 import { moveKeptEnds } from './note/keep';
@@ -81,15 +82,16 @@ function pathTo(root: RawTopic, id: string): RawTopic[] | null {
 }
 
 /**
- * Can Node [id] go to its own file: a Node with branches that is not the central Node, a door, a Node that shows an .md
+ * Can Node [id] go to its own file: a Node that is not the central Node, a door, a Node that shows an .md
  * (its branches are that file's words), a note box, a picture,
  * a Sprint box, a board or a Gantt, or part of one (a board's lanes and cards stay with their board).
+ * Without branches too (its new file is an empty page), where it could be made a door (door.ts canBeDoor).
  */
 export function canMoveOut(root: RawTopic, id: string): boolean {
   const path = pathTo(root, id);
   if (!path || path.length < 2) return false;
   const t = path[path.length - 1];
-  if (attached(t).length === 0 || doorOf(t) || docOf(t) || hasFileKey(t) || isViewBox(t)) return false;
+  if ((attached(t).length === 0 && !canBeDoor(root, id)) || doorOf(t) || docOf(t) || hasFileKey(t) || isViewBox(t)) return false;
   if (isNoteBox(t, detachedOf(root).includes(t))) return false;
   return !path.some((p) => isInPlaceView(root, p));
 }
