@@ -286,3 +286,10 @@ console.log('a Node or board as an .md ok');
   const shown = (sheet: RawSheet): unknown => at(sheet, a.id).formaNumbers;
   assert.deepEqual([shown(s), shown(again(s))], [false, false]);
 }
+// Ones that were numbered somewhere else and were moved here have no such lines any more: a plain list, as before.
+{
+  const moved = (id: string, n: number): RawTopic => node(id, [], { formaSrc: { n, up: 7, k: n, line: `${n}. ${id}`, title: id, indent: '', head: `${n}. `, style: 'num', mark: '1', ord: n } });
+  const s = sheetOf(node('Q', [moved('one', 1), moved('two', 2), node('new')]));
+  assert.equal(make(s, 'Q').text, '- one\n- two\n- new\n');
+  assert.equal(at(s, 'Q').formaNumbers, undefined);
+}

@@ -183,12 +183,13 @@ export function makeDoc(live: RawSheet, id: string, file: string, from: string, 
   if (!t || docOf(t)) return null;
   const inside = hideInner(sheet, t);
   rewrite(t, from, file, map, rules);
-  holdNumbersOff([t]);
+  const view = treeView(t);
+  if (view === 'board') boardLines(t);
+  else branchLinesOf(t);
+  holdNumbersOff([t]); // (after the lines are given: a Node moved from a numbered list is a plain one by now)
   const was = contents(t);
   if (displayOf(t).split) setDisplay(t, { split: false }); // (a card for every line would not hold subtasks)
-  setDoc(t, { file, view: treeView(t) });
-  if (treeView(t) === 'board') boardLines(t);
-  else branchLinesOf(t);
+  setDoc(t, { file, view });
   t[OPEN_KEY] = { rev: 0 };
   const { text: body, silent } = foldDoc(sheet, t);
   const text = newDocText(body); // (what is kept goes by the words of the lines, not by the line breaks at the end)
