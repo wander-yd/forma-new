@@ -69,3 +69,38 @@ assert.deepEqual(said(''), []);
   assert.equal(hits.filter((h) => h.kind === 'under').length, UNDER_MAX);
   assert.equal(hits.filter((h) => h.kind === 'open').length, OPEN_MAX);
 }
+
+// (review of the pull request)
+// On a page, a main branch is what stands on it, empty or not; a Node on the second level is a task.
+{
+  const page: RawTopic = { id: 'p', title: 'Home', formaPage: { created: '' }, children: { detached: [node('e', 'Errands'), node('c', 'Chores', node('m', 'Milk'))] } };
+  const onPage = branchList(page, []);
+  const at = [{ path: 'Home.forma', entries: entriesIn(page) }];
+  const kinds = (q: string): string[] => foundFor(q, onPage, at, [], 'Home.forma').map((x) => x.kind);
+  assert.deepEqual(kinds('errands'), ['under']);
+  assert.deepEqual(kinds('milk'), ['open']);
+}
+
+// The first Node of a named Boundary is listed once, and keeps its "Done".
+{
+  const call: RawTopic = { id: 'x', title: 'Trip plan' };
+  setStatus(call, 'done', '2026-12-31');
+  const root: RawTopic = { ...node('root', 'Life', node('a', 'A', call)) };
+  const entries = entriesIn(root);
+  const twice = [...entries, { ...entries.find((e) => e.id === 'x')!, title: 'Trip', status: null }];
+  const hits = foundFor('trip', branchList(root, []), [{ path: 'Life.forma', entries: twice }], [], 'Life.forma');
+  assert.deepEqual(hits.map((h) => h.kind === 'open' && [h.id, h.detail]), [['x', 'Life › A · Done']]);
+}
+
+// A Node that is only its tags has no words: the tag being typed does not list it.
+{
+  const tagged = node('root', 'Life', node('a', 'A', { id: 'x', title: '', labels: ['waiting'] }));
+  assert.deepEqual(foundFor('waiting', branchList(tagged, []), [{ path: 'Life.forma', entries: entriesIn(tagged) }], [], 'Life.forma'), []);
+}
+
+// A branch beyond the ones listed is still no task to open.
+{
+  const five = node('root', 'Life', ...Array.from({ length: 5 }, (_, i) => node(`b${i}`, `Box ${i}`)));
+  const hits = foundFor('box', branchList(five, []), [{ path: 'Life.forma', entries: entriesIn(five) }], [], 'Life.forma');
+  assert.deepEqual(hits.map((h) => h.kind), ['under', 'under', 'under']);
+}

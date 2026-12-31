@@ -258,7 +258,7 @@ export class CapturePanel extends Modal {
         // What is there already is read beside the tags, which do not wait for it: the open list looks again when it is here.
         void this.opts.existing?.entries().then((files) => {
           this.files = files;
-          this.editor?.tokens?.look(false, this.editor.view.composing);
+          this.editor?.tokens?.again(this.editor.view.composing);
         }, () => undefined);
         return this.opts.otherTags?.() ?? Promise.resolve([]);
       },

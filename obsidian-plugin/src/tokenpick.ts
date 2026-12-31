@@ -66,6 +66,9 @@ export interface Picks { tags: string[]; priority: Priority | undefined; time?: 
 
 interface Last { back: () => boolean; row: Row; added: boolean; priority: Priority | undefined; time: TakenTime | undefined }
 
+/** Which row this is, however the list is drawn. */
+const idOf = (row: Row): string => (row.kind === 'tag' ? `tag:${tagKey(row.name)}` : row.kind === 'more' ? `more:${row.more.key}` : row.kind);
+
 export class TokenPick {
   readonly picks: Picks = { tags: [], priority: undefined };
   private found: Found | null = null;
@@ -115,6 +118,13 @@ export class TokenPick {
     }
     if (e.key === 'Backspace' && plain && !e.shiftKey && this.last && this.takeBack()) { e.preventDefault(); return true; }
     return false;
+  }
+
+  /** Rows that came late (read from the files): an open list is drawn again, the keys staying on their row. */
+  again(composing = false): void {
+    const was = this.list.current;
+    this.look(false, composing);
+    if (was) this.list.choose((row) => idOf(row) === idOf(was));
   }
 
   /** The row the keys are on is picked (Tab and Enter). */
@@ -186,7 +196,7 @@ export class TokenPick {
       if (this.others === null) {
         this.others = [];
         // A "#" alone has no row before they are read when this file has no tags: the list opens when they are.
-        void this.s.others().then((o) => { this.others = o; if (this.list.open || this.waiting !== null) this.look(false); }, () => undefined);
+        void this.s.others().then((o) => { this.others = o; if (this.list.open || this.waiting !== null) this.again(); }, () => undefined);
       }
       const found = this.s.rows(t.query, this.others);
       // Tags found first, the word as a new one last (unless it is a tag already, which is then the first row).
