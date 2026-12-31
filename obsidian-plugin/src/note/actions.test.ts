@@ -6,6 +6,7 @@ import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { drawnAsNote, isNoteAt, noteActions, noteOf, noteText, srcOf, textToNote } from './index';
 import { NOTE_ACTIONS } from './actions';
 import { NOTE_SAMPLES } from '../note.samples';
+import { isReference, setReference, statusOf } from '../board/model';
 
 function sheetWith(topics: RawTopic[]): RawSheet {
   const root: RawTopic = { id: 'root', title: 'Central' };
@@ -19,7 +20,7 @@ const act = (s: RawSheet, id: string, key: string, ids?: string[]): string | nul
   noteActions(s.rootTopic, id).find((a) => a.key === key)!.run(s, id, ids);
 
 // One list: each action has its own key, and the list keeps its order.
-assert.deepEqual(NOTE_ACTIONS.map((a) => a.key), ['map', 'paragraphs', 'topic', 'note']);
+assert.deepEqual(NOTE_ACTIONS.map((a) => a.key), ['split', 'map', 'paragraphs', 'topic', 'note']);
 
 // Every note, whatever it holds, offers "Turn into one node" and never "Back to note".
 for (const s of NOTE_SAMPLES) {
@@ -37,8 +38,8 @@ console.log('ok - every note offers Turn into one node');
   const cases: [string, string[]][] = [
     ['Remember to call', ['topic']], // one line
     ['one wrapped paragraph that has no list heading or indent at all', ['topic']],
-    ['Title\nsecond line', ['paragraphs', 'topic']], // lines, no structure
-    ['Shopping\n1. Apples\n2. Pears', ['map', 'paragraphs', 'topic']],
+    ['Title\nsecond line', ['split', 'paragraphs', 'topic']], // lines, no structure
+    ['Shopping\n1. Apples\n2. Pears', ['split', 'map', 'paragraphs', 'topic']],
   ];
   for (const [text, want] of cases) {
     const note = textToNote(text);
@@ -181,3 +182,53 @@ for (const s of NOTE_SAMPLES) {
   }
 }
 console.log('ok - every sample converts whole both ways and comes back exactly');
+
+// Split into Nodes: a batch of tasks, a line each, becomes that many Nodes side by side.
+{
+  const title = (t: RawTopic): string => t.title ?? '';
+  const tops = (s: RawSheet): RawTopic[] => s.rootTopic.children!.detached as RawTopic[];
+  const text = 'buy milk\ncall the bank\n- [x] send the form\n\nbook a table';
+  // A note box: floating Nodes, one below another.
+  const note = textToNote(text);
+  const sheet = sheetWith([note]);
+  assert.equal(act(sheet, note.id, 'split'), note.id);
+  assert.deepEqual(tops(sheet).map(title), ['buy milk', 'call the bank', 'send the form', 'book a table']);
+  assert.ok(tops(sheet).every((t) => attached(t).length === 0 && !isNoteAt(sheet.rootTopic, t.id)), 'no line under another, no note box');
+  assert.equal(statusOf(tops(sheet)[2]), 'done', 'a ticked line stays done');
+  assert.deepEqual(tops(sheet).map((t) => (t.position as { y: number }).y), [0, 64, 128, 192]);
+  assert.equal(act(sheet, tops(sheet)[0].id, 'note', tops(sheet).map((t) => t.id)), note.id);
+  assert.equal(noteText(findTopic(sheet.rootTopic, note.id)!), text, 'Back to note is exact');
+
+  // A captured Node in a branch (first line its title, the rest its note): siblings in its place, its marks on the first.
+  const caught: RawTopic = { id: 'c', title: 'buy milk', labels: ['home'], notes: { plain: { content: 'call the bank\nbook a table' } } };
+  const s2 = sheetWith([]);
+  s2.rootTopic.children = { attached: [{ id: 'inbox', title: 'Inbox', children: { attached: [caught, { id: 'z', title: 'later' }] } }] };
+  assert.equal(act(s2, 'c', 'split'), 'c');
+  const inbox = findTopic(s2.rootTopic, 'inbox')!;
+  assert.deepEqual(attached(inbox).map(title), ['buy milk', 'call the bank', 'book a table', 'later']);
+  assert.deepEqual(attached(inbox)[0].labels, ['home']);
+  assert.ok(attached(inbox).every((t) => t.notes === undefined));
+
+  // Reference material split apart is all still Reference: none of its lines becomes a task.
+  const ref: RawTopic = { id: 'r', title: 'one\ntwo\nthree' };
+  setReference(ref, true);
+  const s5 = sheetWith([ref]);
+  act(s5, 'r', 'split');
+  assert.deepEqual(tops(s5).map(isReference), [true, true, true]);
+
+  // Lines typed into a title count too.
+  const s3 = sheetWith([{ id: 't', title: 'one\ntwo' }]);
+  assert.equal(act(s3, 't', 'split'), 't');
+  assert.deepEqual(tops(s3).map(title), ['one', 'two']);
+
+  // Indented lines are side by side too; a heading keeps its lines under it.
+  const s4 = sheetWith([textToNote('# Work\n- report\n  - draft\n# Home\n- dishes')]);
+  act(s4, tops(s4)[0].id, 'split');
+  assert.deepEqual(tops(s4).map((t) => [title(t), attached(t).map(title)]), [['Work', ['report', 'draft']], ['Home', ['dishes']]]);
+
+  // Nothing to split: one line, blank lines only around it, or Nodes under it already.
+  for (const t of [textToNote('one line'), { id: 'a', title: 'one', notes: { plain: { content: '  \n ' } } }, { id: 'b', title: 'one\ntwo', children: { attached: [{ id: 'k', title: 'kid' }] } }] as RawTopic[]) {
+    assert.ok(!keys(sheetWith([t]), t.id).includes('split'), t.title);
+  }
+}
+console.log('ok - Split into Nodes makes one Node a line, and Back to note gives the text back');

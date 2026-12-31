@@ -173,7 +173,7 @@ assert.ok(prioSub(moreMenu(root, findTopic(root, 'a1')!, false)), 'the phone ⋮
 assert.ok(!find(topicMenu(root, boxes, ['root'], box('root')), 'Status'), 'not on the central topic');
 assert.ok(!find(topicMenu(root, boxes, ['note'], box('note')), 'Status'), 'not on a note box');
 const onNote = topicMenu(root, boxes, ['note'], box('note'));
-assert.deepEqual(shape(onNote), ['Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], 'Boundary', '-',
+assert.deepEqual(shape(onNote), ['Copy link', '-', 'Copy as outline', 'Move to…', ['Turn into', ['Turn into Kanban', 'Split into Nodes', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], 'Boundary', '-',
   ['Branch', ['Show this only', '-', ['Select', ['All Floating Nodes', '-', 'Select All']]]],
   ['More', ['Edit', '-', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', '-', 'Tags…']]], 'note (Edit only: Tab and Enter would turn it into a Node; a floating note can be shown alone)');
 assert.deepEqual(item(onNote, 'Show this only'), { do: 'focus-branch', id: 'note' }, 'a floating note can be looked at alone (F1)');
@@ -314,10 +314,10 @@ assert.deepEqual(shape(moreMenu(root, t('a'), false)), [['Status', ['Backlog', '
 assert.deepEqual(shape(moreMenu(root, t('b'), true)), [['Status', ['Backlog', 'WIP', 'Done', '-', 'Auto']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Tags…', '-', 'Unfold', '-', 'Move to…', ['Turn into', ['Back to note']], '-', 'Done selecting', ['More', ['Duplicate', '-', 'Boundary', 'Summary', '-', 'Reference', '-', 'Copy as outline', 'Copy link']]], '⋮ while multi-selecting');
 assert.deepEqual(shape(moreMenu(root, t('a2'), false)), [['Status', ['Backlog', 'WIP', 'Done']], ['Priority', ['Priority 1', 'Priority 2', 'Priority 3', 'No priority']], 'When…', 'Tags…', '-', 'Move to…', ['Turn into', ['Turn into Markdown file']], '-', 'Multi-select', ['More', ['Duplicate', '-', 'Boundary', 'Summary', '-', 'Reference', '-', 'Copy as outline', 'Add link…', 'Copy link', '-', 'Reset width', '-', 'Move to its own file', 'Make it a door to a file…']]], '⋮ on a topic with its own width');
 assert.deepEqual(shape(moreMenu(root, t('note'), false)),
-  ['Tags…', '-', 'Show this only', '-', 'Move to…', ['Turn into', ['Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], '-', 'Multi-select', ['More', ['Duplicate', '-', 'Boundary', '-', 'Copy as outline', 'Copy link']]], '⋮ on a note');
+  ['Tags…', '-', 'Show this only', '-', 'Move to…', ['Turn into', ['Split into Nodes', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], '-', 'Multi-select', ['More', ['Duplicate', '-', 'Boundary', '-', 'Copy as outline', 'Copy link']]], '⋮ on a note');
 // A phone draws a board as a list (Kanban on a phone, P6): a note box can be turned into one, and a board back into branches.
 assert.deepEqual(shape(moreMenu(root, t('note'), false, box('note'))),
-  ['Tags…', '-', 'Show this only', '-', 'Move to…', ['Turn into', ['Turn into Kanban', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], '-', 'Multi-select', ['More', ['Duplicate', '-', 'Boundary', '-', 'Copy as outline', 'Copy link']]], '⋮ on a note box offers Turn into Kanban');
+  ['Tags…', '-', 'Show this only', '-', 'Move to…', ['Turn into', ['Turn into Kanban', 'Split into Nodes', 'Turn into mind map', 'Turn each paragraph into a node', 'Turn into one node', 'Turn into Markdown file']], '-', 'Multi-select', ['More', ['Duplicate', '-', 'Boundary', '-', 'Copy as outline', 'Copy link']]], '⋮ on a note box offers Turn into Kanban');
 assert.deepEqual(item(moreMenu(root, t('note'), false, box('note')), 'Turn into Kanban'), { do: 'toggle-kanban', id: 'note' });
 assert.ok(!find(moreMenu(root, t('a'), false, box('a')), 'Turn into Kanban'), 'an ordinary Node is turned into a board on a desktop');
 // Add view (V3): a Node drawn on the map, a board in place and the central Node have one; not a note box, or several Nodes.
