@@ -70,6 +70,7 @@
     "src/calendar/words.ts",
     "src/calendar/zones.ts",
     "src/capture.ts",
+    "src/capturefound.ts",
     "src/cardedits.ts",
     "src/centre.ts",
     "src/clipboard-format.ts",

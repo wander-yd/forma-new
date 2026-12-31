@@ -12,7 +12,7 @@ export interface Point { x: number; y: number }
  * [cmd] runs when it is pressed; [entries] open as a list under it; neither: the bar does it ('new-note', 'more').
  */
 export interface ContextItem {
-  id: 'new-note' | 'paste' | 'sibling' | 'child' | 'edit' | 'status' | 'priority' | 'tags' | 'branch' | 'fit' | 'remove' | 'more' | `sw-${string}`;
+  id: 'new-note' | 'new-node' | 'paste' | 'sibling' | 'child' | 'edit' | 'status' | 'priority' | 'tags' | 'branch' | 'fit' | 'remove' | 'more' | `sw-${string}`;
   /** Buttons of one group sit together, a line between the groups. */
   group: 'new' | 'add' | 'mark' | 'branch' | 'box' | 'more';
   label: string;

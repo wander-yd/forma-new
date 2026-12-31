@@ -1,5 +1,5 @@
 // A new note made by double-clicking (or double-tapping) empty space, like Xmind's floating topic and OneNote's
-// note box. Plain functions: the view decides when, and keeps the undo step (see Editing.newNoteAt in space/editing.ts).
+// note box, and the floating Node that "New Node" makes there. Plain functions: the view decides when, and keeps the undo step (see Editing.newNoteAt in space/editing.ts).
 
 import { RawSheet, RawTopic } from './xmind';
 import { newId, parentOf } from './edit';
@@ -27,19 +27,31 @@ export function addNoteAt(sheet: RawSheet, corner: { x: number; y: number }, siz
   const t: RawTopic = { id: newId(), title: '' };
   setNoteText(t, ''); // marks it as a note
   t.position = { x: Math.round((corner.x + size.w / 2) * 10) / 10, y: Math.round((corner.y + size.h / 2) * 10) / 10 };
+  floatOn(sheet, t);
+  return t.id;
+}
+
+function floatOn(sheet: RawSheet, t: RawTopic): void {
   const root = sheet.rootTopic;
   root.children ??= {};
   const list = (root.children.detached as RawTopic[] | undefined) ?? [];
   list.push(t);
   root.children.detached = list;
+}
+
+/** Adds an empty floating Node (no note) whose centre is [centre] (sheet coordinates). Returns its id. */
+export function addNodeAt(sheet: RawSheet, centre: { x: number; y: number }): string {
+  const t: RawTopic = { id: newId(), title: '' };
+  t.position = { x: Math.round(centre.x * 10) / 10, y: Math.round(centre.y * 10) / 10 };
+  floatOn(sheet, t);
   return t.id;
 }
 
-/** Takes note [id] out of the sheet again, as if it had never been made. Unknown ids are ignored. */
+/** Takes note or floating Node [id] out of the sheet again, as if it had never been made. Unknown ids are ignored. */
 export function removeNote(sheet: RawSheet, id: string): void {
   const at = parentOf(sheet.rootTopic, id);
   if (!at) return;
   const kids = at.parent.children!;
   (kids[at.list] as RawTopic[]).splice(at.index, 1);
-  if (at.list === 'detached' && (kids.detached as RawTopic[]).length === 0) delete kids.detached; // addNoteAt may have made the list
+  if (at.list === 'detached' && (kids.detached as RawTopic[]).length === 0) delete kids.detached; // adding it may have made the list
 }

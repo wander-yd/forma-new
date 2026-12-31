@@ -18,6 +18,8 @@ export const ADD_NOTE = item('Add Markdown file…', 'file-plus', { do: 'add-not
 export const ADD_FILES = item('Add files…', 'paperclip', { do: 'add-files' });
 /** New note on empty space: an empty note box where the space was pressed, typed in at once (as a double click does). */
 export const NEW_NOTE = item('New note', 'sticky-note', { do: 'new-note' });
+/** New Node on empty space: a floating Node where the space was pressed, typed in at once, as New note is. */
+export const NEW_NODE = item('New Node', 'square', { do: 'new-node' });
 /** A note box with a flowchart of one step, made by clicking from there (docs/design/flowchart.md, M4). */
 export const NEW_FLOWCHART = item('New flowchart', 'workflow', { do: 'new-flowchart' });
 export const SEARCH = item('Search', 'search', { do: 'search' });

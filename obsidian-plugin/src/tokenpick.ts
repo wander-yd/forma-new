@@ -15,7 +15,10 @@ import { over, takeTime, type TakenTime, type TimeOffer } from './whentake';
 import type { Words } from './whenwords';
 import { InlineList } from './ui/inlinelist';
 
-type Row = { kind: 'tag'; name: string; have: boolean; isNew: boolean } | { kind: 'priority'; priority: 1 | 2 | 3 } | { kind: 'when'; label: string };
+/** A row under the tags (quick capture: what is in Forma already). Picking it takes the word out of the text, then runs it. */
+export interface MoreRow { key: string; title: string; detail: string; action: string; run(): void }
+
+type Row = { kind: 'more'; more: MoreRow } | { kind: 'tag'; name: string; have: boolean; isNew: boolean } | { kind: 'priority'; priority: 1 | 2 | 3 } | { kind: 'when'; label: string };
 
 /** What the caret is at the end of: a sign's word (src/tokens.ts) or the words of a time. */
 type Found = Trigger | { kind: 'when'; start: number; end: number; offer: TimeOffer };
@@ -44,6 +47,8 @@ export interface TokenSurface {
   rows(query: string, others: string[]): TagRow[];
   /** The tags of the other Forma files, asked once, when the first tag list is about to open. */
   others(): Promise<string[]>;
+  /** What else the word typed after "#" finds, listed under the tags; the keys start on a tag as before. */
+  more?(query: string): MoreRow[];
   /** The Node has this tag already (any case). */
   has(name: string): boolean;
   /** The time the words ending at [caret] of the title's line say (src/whentake.ts). Left out: the Node takes no time. */
@@ -60,6 +65,9 @@ export interface TokenSurface {
 export interface Picks { tags: string[]; priority: Priority | undefined; time?: TakenTime }
 
 interface Last { back: () => boolean; row: Row; added: boolean; priority: Priority | undefined; time: TakenTime | undefined }
+
+/** Which row this is, however the list is drawn. */
+const idOf = (row: Row): string => (row.kind === 'tag' ? `tag:${tagKey(row.name)}` : row.kind === 'more' ? `more:${row.more.key}` : row.kind);
 
 export class TokenPick {
   readonly picks: Picks = { tags: [], priority: undefined };
@@ -110,6 +118,13 @@ export class TokenPick {
     }
     if (e.key === 'Backspace' && plain && !e.shiftKey && this.last && this.takeBack()) { e.preventDefault(); return true; }
     return false;
+  }
+
+  /** Rows that came late (read from the files): an open list is drawn again, the keys staying on their row. */
+  again(composing = false): void {
+    const was = this.list.current;
+    this.look(false, composing);
+    if (was) this.list.choose((row) => idOf(row) === idOf(was));
   }
 
   /** The row the keys are on is picked (Tab and Enter). */
@@ -181,11 +196,13 @@ export class TokenPick {
       if (this.others === null) {
         this.others = [];
         // A "#" alone has no row before they are read when this file has no tags: the list opens when they are.
-        void this.s.others().then((o) => { this.others = o; if (this.list.open || this.waiting !== null) this.look(false); }, () => undefined);
+        void this.s.others().then((o) => { this.others = o; if (this.list.open || this.waiting !== null) this.again(); }, () => undefined);
       }
       const found = this.s.rows(t.query, this.others);
       // Tags found first, the word as a new one last (unless it is a tag already, which is then the first row).
       rows = [...found.filter((x) => !x.isNew), ...found.filter((x) => x.isNew)].map((x) => ({ kind: 'tag', name: x.name, have: x.have === 'all' || this.picks.tags.some((p) => tagKey(p) === x.key), isNew: !!x.isNew }));
+      // (only under a tag row: Enter must never do anything but the tag)
+      if (rows.length > 0 && this.s.more) rows.push(...this.s.more(t.query).map((more): Row => ({ kind: 'more', more })));
     }
     const at = this.where();
     this.found = rows.length > 0 && at ? t : null;
@@ -194,6 +211,18 @@ export class TokenPick {
   }
 
   private render(doc: Document, row: Row, el: HTMLElement): void {
+    if (row.kind === 'more') {
+      el.dataset.row = `more:${row.more.key}`;
+      el.classList.add('forma-inline-more');
+      const words = el.appendChild(doc.createElement('span'));
+      words.className = 'forma-inline-words';
+      words.appendChild(doc.createElement('span')).textContent = row.more.title;
+      words.appendChild(doc.createElement('small')).textContent = row.more.detail;
+      const action = el.appendChild(doc.createElement('span'));
+      action.className = 'forma-inline-note';
+      action.textContent = row.more.action;
+      return;
+    }
     if (row.kind === 'priority') {
       el.dataset.row = `p${row.priority}`;
       el.textContent = `Priority ${row.priority}`;
@@ -246,6 +275,12 @@ export class TokenPick {
         // A tag the Node has already, or one picked before, is not added again (the word still leaves the text).
         if (!this.s.has(row.name) && !this.picks.tags.some((x) => tagKey(x) === key)) { this.picks.tags.push(row.name); added = true; }
       } else if (row.kind === 'priority') this.picks.priority = row.priority;
+    }
+    if (row.kind === 'more') {
+      if (cut) this.field.cut(cut.from, cut.to, cut.out);
+      this.last = null; // (nothing for Backspace to take back)
+      row.more.run(); // last: it may close the editor this list is in
+      return;
     }
     // The picks are in place before the text changes: what shows the text drawn again shows them too.
     const back = cut ? this.field.cut(cut.from, cut.to, cut.out) : this.unmoved(r);

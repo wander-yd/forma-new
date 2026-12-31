@@ -51,6 +51,11 @@ export class ScreenCommands {
         if (at) this.s.editing.newNoteAt(this.s.viewport.toScreen(at));
         break;
       }
+      case 'new-node': {
+        const at = this.s.gestures.floatingPoint;
+        if (at) this.s.editing.newNodeAt(this.s.viewport.toScreen(at));
+        break;
+      }
       case 'new-flowchart': {
         const at = this.s.gestures.floatingPoint;
         if (at) this.s.notePages.askFlowchartAt(at);

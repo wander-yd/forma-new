@@ -9,6 +9,7 @@ import { moveTopics, parentOf } from './edit';
 import { topLevel } from './selection';
 import { hasFileKey } from './filekey';
 import { isPage } from './page';
+import { hubOf } from './centre';
 import { isViewFrame } from './viewkey';
 import { isFreeFrame } from './framekey';
 
@@ -20,6 +21,8 @@ export interface BranchItem {
   path: string;
   /** The vault path of the file the branch lives in, when that is not the map the list was made for (a file behind a door, LV4e). */
   file?: string;
+  /** A main branch (or what stands on a page by itself), or a Node with Nodes under it: what Todoist would call a project. */
+  holds?: true;
 }
 
 /** How many recently used branches are kept. */
@@ -34,16 +37,17 @@ const firstLine = (t: RawTopic): string => plainTitle(t.title ?? '').split('\n')
 export function branchList(root: RawTopic, exclude: string[]): BranchItem[] {
   const out: BranchItem[] = [];
   const skip = new Set(exclude);
-  const walk = (t: RawTopic, above: string): void => {
+  const hub = hubOf(root);
+  const walk = (t: RawTopic, above: string, main: boolean): void => {
     if (skip.has(t.id)) return;
     const title = firstLine(t);
     const path = above ? `${above} › ${title}` : title;
-    out.push({ id: t.id, title, path });
-    for (const c of attached(t)) walk(c, path);
+    out.push({ id: t.id, title, path, ...(main || attached(t).length > 0 ? { holds: true as const } : {}) });
+    for (const c of attached(t)) walk(c, path, t === hub);
   };
   // A page's title is the file's name, not a branch: what stands on the page is listed, with no title in front of its path.
-  if (isPage(root)) { for (const c of attached(root)) walk(c, ''); } else walk(root, '');
-  for (const f of detachedOf(root)) if (!isNoteBox(f, true) && !isViewFrame(f) && !isFreeFrame(f)) walk(f, '');
+  if (isPage(root)) { for (const c of attached(root)) walk(c, '', true); } else walk(root, '', true);
+  for (const f of detachedOf(root)) if (!isNoteBox(f, true) && !isViewFrame(f) && !isFreeFrame(f)) walk(f, '', true);
   return out;
 }
 
