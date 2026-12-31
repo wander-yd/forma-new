@@ -6,7 +6,7 @@ import { RawSheet, RawTopic, attached, findTopic } from '../xmind';
 import { drawnAsNote, isNoteAt, noteActions, noteOf, noteText, srcOf, textToNote } from './index';
 import { NOTE_ACTIONS } from './actions';
 import { NOTE_SAMPLES } from '../note.samples';
-import { statusOf } from '../board/model';
+import { isReference, setReference, statusOf } from '../board/model';
 
 function sheetWith(topics: RawTopic[]): RawSheet {
   const root: RawTopic = { id: 'root', title: 'Central' };
@@ -208,6 +208,13 @@ console.log('ok - every sample converts whole both ways and comes back exactly')
   assert.deepEqual(attached(inbox).map(title), ['buy milk', 'call the bank', 'book a table', 'later']);
   assert.deepEqual(attached(inbox)[0].labels, ['home']);
   assert.ok(attached(inbox).every((t) => t.notes === undefined));
+
+  // Reference material split apart is all still Reference: none of its lines becomes a task.
+  const ref: RawTopic = { id: 'r', title: 'one\ntwo\nthree' };
+  setReference(ref, true);
+  const s5 = sheetWith([ref]);
+  act(s5, 'r', 'split');
+  assert.deepEqual(tops(s5).map(isReference), [true, true, true]);
 
   // Lines typed into a title count too.
   const s3 = sheetWith([{ id: 't', title: 'one\ntwo' }]);

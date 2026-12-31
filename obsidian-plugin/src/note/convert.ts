@@ -16,7 +16,7 @@ import { NO_CROP, setPictureCrop, settleCrop, titleForNote } from '../attach/fre
 import { markNumbered } from './numbers';
 import { closeBoard, displayOf, setDisplay } from '../board/display';
 import { setGantt } from '../ganttkey';
-import { canBeBoard, progressOf, settleTasks, today } from '../board/model';
+import { canBeBoard, isReference, progressOf, setReference, settleTasks, today } from '../board/model';
 import { clone } from '../core/ids';
 import { dropLines, endsAlong } from '../connectors';
 import { dropSpans, foldSpans, joinSpans, keepSpans } from '../spans';
@@ -111,7 +111,11 @@ export function splitLines(sheet: RawSheet, id: string): string[] {
   const at = parentOf(root, id);
   const t = findTopic(root, id);
   if (!at || !t || !canSplitLines(root, id)) return [];
-  return unfold(sheet, at, t, lineParts(t), SPLIT_LINE_OFFSET);
+  const reference = isReference(t);
+  const made = unfold(sheet, at, t, lineParts(t), SPLIT_LINE_OFFSET);
+  // Reference material stays so, every line of it: none becomes a task.
+  if (reference) for (const x of made) setReference(findTopic(root, x)!, true);
+  return made;
 }
 
 /** A note that Turn into Kanban can work on: a Note Box with text. */
