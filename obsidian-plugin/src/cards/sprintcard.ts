@@ -35,8 +35,10 @@ export interface SubContext {
     open(id: string, open: boolean): void;
     /** The ▸/▾ at the top right of card [id]: fold its whole list of tasks ([fold] true), or show it again. */
     foldCard(id: string, fold: boolean): void;
-    /** The "+N" line under card [parent] was clicked: show every line of its list. */
+    /** The "+N" line under card [parent] was clicked, or a task of it was opened: show every line of its list. */
     more(parent: string): void;
+    /** The "Show less" line under card [parent] was clicked: cut its list again. */
+    less(parent: string): void;
   };
 }
 
@@ -102,6 +104,14 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
       line.title = `Show ${row.count} more lines`;
       continue;
     }
+    if (row.kind === 'less') {
+      // A search shows the whole list: there is nothing to cut then.
+      if (ctx.locked) continue;
+      const line = button(list, 'Show less', () => ctx.hooks.less(row.parent));
+      line.dataset.look = '';
+      line.className = 'fs-submore';
+      continue;
+    }
     if (row.kind === 'folded') {
       // The list folded by hand: one line that opens it again.
       const line = button(list, `▸ ${count(row.count)}`, () => ctx.hooks.foldCard(row.parent, false));
@@ -112,7 +122,8 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
       continue;
     }
     if (row.kind === 'done') {
-      const fold = button(list, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => ctx.hooks.fold(row.parent));
+      // The done tasks just opened are not to be cut off either.
+      const fold = button(list, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => { if (!row.unfolded) ctx.hooks.more(c.topic.id); ctx.hooks.fold(row.parent); });
       fold.dataset.look = '';
       fold.className = 'fs-subdone';
       fold.style.setProperty('--fs-depth', String(row.depth));
@@ -126,7 +137,8 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
     line.dataset.status = sub.status;
     line.style.setProperty('--fs-depth', String(row.depth));
     if (row.arrow) {
-      const arrow = button(line, row.open ? '▾' : '▸', () => ctx.hooks.open(sub.id, !row.open));
+      // The tasks just opened are not to be cut off: the card shows its whole list.
+      const arrow = button(line, row.open ? '▾' : '▸', () => { if (!row.open) ctx.hooks.more(c.topic.id); ctx.hooks.open(sub.id, !row.open); });
       arrow.dataset.look = '';
       arrow.className = 'fs-subarrow';
       arrow.disabled = !!ctx.locked;

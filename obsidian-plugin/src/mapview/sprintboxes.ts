@@ -493,6 +493,7 @@ export class SprintBoxes implements SpaceObject<SprintDrop> {
         },
         open: (id, open) => { this.subOpen.set(id, open); this.fx.redraw(); },
         more: (parent) => { this.subAll.add(parent); this.fx.redraw(); },
+        less: (parent) => { this.subAll.delete(parent); this.fx.redraw(); },
         // A card's whole list folded: its id in the file, like the "N done" line. Read at the click, like fold.
         foldCard: (id, fold) => {
           // Ids of cards no longer in this Sprint (deleted, moved) are dropped as it is written. A card that is only out

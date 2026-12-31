@@ -829,7 +829,7 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     same(await page.locator('.fsb [data-sub="a1"] [data-note-icon="a1"]').count(), 1, 'a task with a note wears the icon on its row');
   });
 
-  // ---- a card with many tasks stays short: its own tasks only, a task with tasks is closed, 12 lines and a "+N"
+  // ---- a card with many tasks stays short: its own tasks only, a task with tasks is closed, 5 lines and a "+N"
   await scenario('long task lists fold', async ({ page, m, card }) => {
     await m(() => {
       for (let i = 0; i < 14; i++) map.graft('a', { id: 'x' + i, title: 'X' + i });
@@ -838,16 +838,30 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     });
     await settle(page);
     const ids = () => card('a').locator('[data-sub]').evaluateAll((es) => es.map((e) => e.dataset.sub));
-    same((await ids()).length, 12, 'twelve lines of a list of 16');
-    same(await card('a').locator('.fs-submore').textContent(), '+4', 'and one line for the four left out');
+    const less = () => card('a').locator('.fs-submore');
+    same((await ids()).length, 5, 'five lines of a list of 16');
+    same(await less().textContent(), '+11', 'and one line for the eleven left out');
     same(await card('a').locator('[data-sub="deep0"]').count(), 0, 'a task with a task of its own is closed');
     same(await card('a').locator('[data-sub="x0"] .fs-subarrow').getAttribute('aria-expanded'), 'false', 'its arrow says so');
-    await card('a').locator('.fs-submore').click();
+    await less().click();
     await settle(page);
-    same([(await ids()).length, await card('a').locator('.fs-submore').count()], [16, 0], 'the +4 shows the rest');
+    same([(await ids()).length, await less().textContent()], [16, 'Show less'], 'the +11 shows the rest');
+    await less().click();
+    await settle(page);
+    same([(await ids()).length, await less().textContent()], [5, '+11'], '"Show less" cuts it again');
     await card('a').locator('[data-sub="x0"] .fs-subarrow').click();
     await settle(page);
     same(await card('a').locator('[data-sub="deep0"]').count(), 1, 'the arrow opens a task');
+    same([(await ids()).length, await less().textContent()], [17, 'Show less'], 'and the card shows its whole list, so what was opened is in sight');
+    // The done tasks at the end of a long list: opening their line shows them, it does not leave them behind the "+N".
+    await less().click();
+    await m(() => { for (const id of ['x11', 'x12', 'x13']) map.graft('a', { id: id + 'd', title: id + ' done', formaTask: { status: 'done' } }); map.look(-200, -150, 1); });
+    await settle(page);
+    await less().click();
+    await settle(page);
+    await card('a').locator('.fs-subdone').click();
+    await settle(page);
+    same(await card('a').locator('[data-sub="x13d"]').count(), 1, 'the done line opens in sight');
   });
 
   // ---- S-3: add subtasks (Tab, the menu) and drag them: out of the card into a column, or onto another card or subtask
