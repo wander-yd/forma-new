@@ -268,24 +268,27 @@ export type SubRow =
   /** The card's whole list folded by hand ([foldedCards] holds its id): one line, how many tasks it holds. */
   | { kind: 'folded'; parent: string; count: number }
   /** A long list cut after [SUB_ROW_LIMIT] lines: one "+N" line for the [count] lines left out (it shows them all). */
-  | { kind: 'more'; parent: string; count: number };
+  | { kind: 'more'; parent: string; count: number }
+  /** Such a list shown whole ([allShown]): one "Show less" line at its end, which cuts it again. */
+  | { kind: 'less'; parent: string };
 
 /** A card's list shows this many lines; a longer one is cut here and ends in a "+N" line, so one card does not take the whole column. */
-export const SUB_ROW_LIMIT = 12;
+export const SUB_ROW_LIMIT = 5;
 
 /**
  * What a card draws under its title, as lines to draw in order. Only the card's own tasks show: a task with tasks of its
  * own is closed until its arrow opens it ([expanded], id to open or closed, this session). A card folded by hand has
  * its id in [foldedCards] (kept in the file). The done tasks of a list fold into one "N done" line, open as
  * [display].doneOpen says, unless [display].showDone. A list of more than [SUB_ROW_LIMIT] lines is cut there with one
- * "+N" line, unless the card's id is in [allShown] (this session).
+ * "+N" line, unless the card's id is in [allShown] (this session): then the whole list and a "Show less" line.
  */
 export function subRows(subs: SprintSub[], parent: string, display: Display, expanded: ReadonlyMap<string, boolean>, foldedCards: readonly string[] = [], allShown: ReadonlySet<string> = new Set()): SubRow[] {
   // Only a card folds its whole list this way ([foldedCards] holds its id); a task folds with its arrow.
   if (subs.length > 0 && foldedCards.includes(parent)) return [{ kind: 'folded', parent, count: subs.length }];
   const rows = listRows(subs, parent, display, expanded, 0);
   // One line left out costs the same as the line, so a "+1" is never worth it.
-  if (allShown.has(parent) || rows.length - SUB_ROW_LIMIT < 2) return rows;
+  if (rows.length - SUB_ROW_LIMIT < 2) return rows;
+  if (allShown.has(parent)) return [...rows, { kind: 'less', parent }];
   return [...rows.slice(0, SUB_ROW_LIMIT), { kind: 'more', parent, count: rows.length - SUB_ROW_LIMIT }];
 }
 

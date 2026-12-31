@@ -128,6 +128,14 @@ function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: 
       line.setAttribute('aria-label', `Show ${row.count} more lines`);
       continue;
     }
+    if (row.kind === 'less') {
+      if (ctx.locked) continue;
+      const line = button(parent, 'Show less', () => ctx.hooks.less(row.parent));
+      line.dataset.look = '';
+      line.className = 'fsp-submore';
+      line.style.setProperty('--fs-pdepth', '1');
+      continue;
+    }
     if (row.kind === 'folded') {
       const line = button(parent, `▸ ${count(row.count)}`, () => ctx.hooks.foldCard(row.parent, false));
       line.dataset.look = '';

@@ -259,7 +259,7 @@ assert.equal(rangeText({ start: '2026-12-30', end: '2027-01-05' }), 'Wed 30 Dec 
   const lit2 = [...cols.backlog, ...cols.wip, ...cols.done].find((c) => c.topic.id === 'lit')!;
   const rows2 = (over: Partial<typeof DEFAULT_DISPLAY> = {}, expanded = new Map<string, boolean>()) =>
     subRows(lit2.subs, 'lit', { ...DEFAULT_DISPLAY, ...over }, expanded)
-      .map((r) => r.kind === 'sub' ? `${'  '.repeat(r.depth)}${r.sub.id}${r.arrow ? (r.open ? ' v' : ' >') : ''}` : r.kind === 'folded' ? `folded ${r.count}` : r.kind === 'more' ? `+${r.count}` : `${'  '.repeat(r.depth)}${r.unfolded ? 'v' : '>'} ${r.count} done`);
+      .map((r) => r.kind === 'sub' ? `${'  '.repeat(r.depth)}${r.sub.id}${r.arrow ? (r.open ? ' v' : ' >') : ''}` : r.kind === 'folded' ? `folded ${r.count}` : r.kind === 'more' ? `+${r.count}` : r.kind === 'less' ? 'less' : `${'  '.repeat(r.depth)}${r.unfolded ? 'v' : '>'} ${r.count} done`);
   assert.deepEqual(rows2(), ['search >', '> 1 done'], 'default: the first level only; a task with tasks is closed; done ones fold, per list');
   assert.equal(lit2.subs[0].status, 'wip', 'search has a task in progress now');
   assert.deepEqual(rows2({}, new Map([['search', true]])), ['search v', '  s2', '  > 1 done', '> 1 done'], 'a task opened by hand shows its list');
@@ -277,14 +277,16 @@ assert.equal(rangeText({ start: '2026-12-30', end: '2027-01-05' }), 'Wed 30 Dec 
     subRows(subs, 'big', DEFAULT_DISPLAY, expanded, [], new Set(all)).map((r) => r.kind === 'more' ? `+${r.count}` : r.kind === 'sub' ? r.sub.id : r.kind);
   assert.equal(shape(SUB_ROW_LIMIT).length, SUB_ROW_LIMIT, 'a list of exactly the limit is whole');
   assert.equal(shape(SUB_ROW_LIMIT + 1).length, SUB_ROW_LIMIT + 1, 'one line over is whole, not a "+1"');
-  assert.deepEqual(shape(SUB_ROW_LIMIT + 5).slice(-2), ['m11', '+5'], 'five over: the first twelve and "+5"');
-  assert.equal(shape(SUB_ROW_LIMIT + 5).length, SUB_ROW_LIMIT + 1, 'twelve lines and the "+5" line');
-  assert.equal(shape(SUB_ROW_LIMIT + 5, ['big']).length, SUB_ROW_LIMIT + 5, 'shown whole once the card is in allShown');
+  assert.equal(SUB_ROW_LIMIT, 5, 'a card stays short: five lines');
+  assert.deepEqual(shape(SUB_ROW_LIMIT + 5), ['m0', 'm1', 'm2', 'm3', 'm4', '+5'], 'five over: the first five and "+5"');
+  assert.deepEqual(shape(SUB_ROW_LIMIT + 5, ['big']).slice(-2), ['m9', 'less'], 'shown whole once the card is in allShown, with a line that cuts it again');
+  assert.equal(shape(SUB_ROW_LIMIT + 5, ['big']).length, SUB_ROW_LIMIT + 6, 'every task and "Show less"');
+  assert.equal(shape(SUB_ROW_LIMIT + 1, ['big']).length, SUB_ROW_LIMIT + 1, 'a list that is never cut has no "Show less"');
   assert.equal(shape(SUB_ROW_LIMIT + 5, ['other']).length, SUB_ROW_LIMIT + 1, 'another card in allShown changes nothing');
   // The lines of an opened task count too (the done line as one).
-  const deep = many(10); deep[0] = { ...deep[0], leaf: false, subs: many(6).map((x) => ({ ...x, id: 'd' + x.id })) };
-  assert.equal(shape(0, [], new Map(), deep).length, 10, 'closed: ten lines, no "+N"');
-  assert.deepEqual(shape(0, [], new Map([['m0', true]]), deep).slice(-2), ['m5', '+4'], 'opened: 16 lines, cut at twelve');
+  const deep = many(4); deep[0] = { ...deep[0], leaf: false, subs: many(6).map((x) => ({ ...x, id: 'd' + x.id })) };
+  assert.equal(shape(0, [], new Map(), deep).length, 4, 'closed: four lines, no "+N"');
+  assert.deepEqual(shape(0, [], new Map([['m0', true]]), deep).slice(-2), ['dm3', '+5'], 'opened: 10 lines, cut at five');
   assert.deepEqual(subRows(many(20), 'big', DEFAULT_DISPLAY, new Map(), ['big'], new Set()), [{ kind: 'folded', parent: 'big', count: 20 }], 'folded by hand wins over the "+N"');
   // A task whose only tasks are hidden still has its tick (nothing to open); a note box under it is no task.
   topic(s, 'read').children = { attached: [T('hid', 'Hidden one', { formaTask: { hidden: true } })] };
