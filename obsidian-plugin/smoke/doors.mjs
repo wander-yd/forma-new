@@ -172,6 +172,23 @@ export async function doorChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('doors: a Node with no branches gets a file of its own (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(120); };
+    const b = await at('B');
+    await m(([x, y]) => map.contextMenu(x, y), [b.x, b.y]);
+    await m(() => map.pick(['More', 'Move to its own file']));
+    await settle();
+    same((await m(() => map.doorOf('b')))?.file, 'B.forma', 'B is a door to a new file beside this one');
+    same(await m(() => map.filePageTitle('B.forma')), 'B', 'a page called B');
+    same(await m(() => map.fileKids('B.forma')), [], 'with nothing on it yet');
+    ok((await m(() => map.notices())).some((t) => t.includes('new file B')), 'a message says the file was made');
+    // Nothing left this map, so Ctrl+Z still works: B is a plain Node again.
+    await m(() => map.focus()); await page.keyboard.press('Control+z'); await settle();
+    same(await m(() => map.doorOf('b')), null, 'Ctrl+Z takes the door away');
+    await page.close();
+  });
+
   await part('doors: Boundaries over the branches go to the page round the same trees, and come back (desktop)', async () => {
     const { page, m, at } = await open(false);
     const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(150); };
