@@ -49,6 +49,8 @@ export type Command =
   | { do: 'add-view'; id: string; as: ViewLook }
   /** A phone: open the note of Node or card [id] in the note page (read only; NP3). */
   | { do: 'show-note'; id: string }
+  /** Types in the note of Node [id], which may have none yet (Add note, F4). */
+  | { do: 'write-note'; id: string }
   /** Split by line on a board that came from a note, on or off (Kanban 6c, note/convert.ts splitBoard). */
   | { do: 'split-lines'; id: string; on: boolean }
   | { do: 'numbers'; on: boolean }

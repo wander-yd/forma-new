@@ -4,7 +4,7 @@ import { isFreeFrame } from '../framekey';
 import { isViewFrame } from '../viewkey';
 import { canBeBoard } from '../board/model';
 import { canAddView } from '../board/branchview';
-import { canSplitBoard, canTurnIntoBoard, isNoteAt } from '../note';
+import { canSplitBoard, canTurnIntoBoard, isNoteAt, takesNodeNote } from '../note';
 import { displayOf } from '../board/display';
 import { ganttOf } from '../ganttkey';
 import { canTurnIntoGantt } from '../gantt/open';
@@ -37,6 +37,7 @@ import {
   ADD_CHILD, ADD_LINK, ADD_NOTE, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
   FIT, PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, REMOVE_VIEW, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
   chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_ALL, FIT_BOUNDARY, NEW_FLOWCHART, NEW_NOTE, SEARCH, colourItems, foldBoundaryItem, SHARE, pitchItem,
+  nodeNoteItem,
 } from '../menuitems';
 
 /**
@@ -65,6 +66,14 @@ const viewItems = (root: RawTopic, id: string, daywheel: boolean): MenuEntry[] =
 function showNote(root: RawTopic, t: RawTopic | null): MenuEntry[] {
   return t && hasNote(t) && !isNoteAt(root, t.id) ? [{ title: 'Show note', icon: 'file-text', cmd: { do: 'show-note', id: t.id } }] : [];
 }
+
+/** Add note, or Edit note: type in the note of this Node where it is (design note-preview.md, "Add note"). */
+function writeNote(root: RawTopic, t: RawTopic | null): MenuEntry | null {
+  return t && takesNodeNote(root, t.id) ? keyed(nodeNoteItem(t.id, hasNote(t))) : null;
+}
+
+/** A phone's Add note: only where there is none yet (a note that is there is read with Show note, and typed in by tapping its page). */
+const addNote = (root: RawTopic, t: RawTopic | null): MenuEntry | null => (t && !hasNote(t) ? writeNote(root, t) : null);
 
 /** What a note box, Node or board that shows an .md is for: opening the file, or choosing another for one that is not there. */
 const fileFirst = (t: RawTopic, box: Box | undefined): MenuEntry[] => (fileGone(box) ? [chooseNoteItem(t.id)] : [openNoteItem(t.id), ...propsOfFile(t)]);
@@ -352,7 +361,7 @@ export function topicMenu(root: RawTopic, boxes: Box[], selectedIds: string[], b
   return joined(
     first,
     // Links. A right-click on a line of a note box adds a link to that line (the plain Copy link is to the whole box).
-    [one && takesLink(root, t, box) && ADD_LINK, COPY_LINK, one && lineLink],
+    [one && takesLink(root, t, box) && ADD_LINK, COPY_LINK, one && lineLink, one && !box.panel && !box.noteLines && writeNote(root, t)],
     // Move it, copy it elsewhere, or give it another form.
     [COPY_OUTLINE, !isRoot && docOf(t)?.view !== 'note' && MOVE_TO, file && openOf(t) && fileBackItem(box.id), into.length > 0 && { title: 'Turn into', icon: 'refresh-cw', sub: into }, views.length > 0 && { ...ADD_VIEW_HEAD, sub: views }, ...boundaryItems(root, selectedIds)],
     [!isRoot && whenMenu(root, selectedIds), ...pins, ref, !box.panel && numbersItem(root, selectedIds)],
@@ -395,11 +404,11 @@ export function cardMenu(root: RawTopic, selectedIds: string[], sprints: Sprint[
   const when = whenMenu(root, selectedIds);
   // A phone's list has no hover: its card shows the note on the note page (NP3).
   const file = one ? fileOfCard(findTopic(root, selectedIds[0])) : [];
-  if (!edit) return joined(file, one ? showNote(root, findTopic(root, selectedIds[0])) : [], isRoot ? [COPY, link] : [CUT, COPY, link, DUPLICATE, move], [!isRoot && DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere, inMap]);
+  if (!edit) return joined(file, one ? showNote(root, findTopic(root, selectedIds[0])) : [], [one && !picture && addNote(root, findTopic(root, selectedIds[0]))], isRoot ? [COPY, link] : [CUT, COPY, link, DUPLICATE, move], [!isRoot && DELETE], [st, pr, timed && WHEN_PICK, ref, lane, tags], pins, [linkedHere, inMap]);
   const keys: MenuEntry[] = one && !picture ? [EDIT, ADD_SUBTASK] : [];
   return joined(
     picture ? [{ title: 'Open', icon: 'maximize-2', cmd: { do: 'edit' } }] : file,
-    [link, linkedHere, move, inMap],
+    [link, one && !picture && writeNote(root, findTopic(root, selectedIds[0])), linkedHere, move, inMap],
     [when, ...pins, ref, lane],
     [{ ...MORE_HEAD, sub: joined(keys, [CUT, COPY, DUPLICATE, DELETE], [st, pr, tags]) }],
   );
@@ -473,6 +482,7 @@ export function moreMenu(root: RawTopic, t: RawTopic, multiMode: boolean, box?: 
     ...(file && one ? fileFirst(t, box) : []),
     door && openDoorItem(t.id),
     ...showNote(root, t),
+    one && !box?.panel && !box?.noteLines && addNote(root, t),
     picture,
   ];
   // A phone picks a time on a sheet (planner-levels.md §5).

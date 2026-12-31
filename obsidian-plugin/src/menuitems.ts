@@ -35,6 +35,8 @@ export const ADD_CHILD = item('Add child', 'corner-down-right', { do: 'add-child
 export const ADD_SIBLING = item('Add sibling', 'plus', { do: 'add-sibling' });
 /** On a card: the same child, under the word a board uses. */
 export const ADD_SUBTASK = item('Add subtask', 'corner-down-right', { do: 'add-child' });
+/** The note of Node [id] typed in where the Node is (on a phone in its note page); [has]: it holds one already. */
+export const nodeNoteItem = (id: string, has: boolean): MenuItem => item(has ? 'Edit note' : 'Add note', 'file-text', { do: 'write-note', id });
 export const COPY_LINK = item('Copy link', 'link', { do: 'copy-link' });
 /** Opens the selected Node's title for typing with the link box (A3, design node-title-editing.md). */
 export const ADD_LINK = item('Add link…', 'link', { do: 'add-link' });
@@ -136,7 +138,7 @@ export const MORE_HEAD = { title: 'More', icon: 'more-horizontal' };
 
 /** The key that does the same, by command; the desktop's Node menu shows it at the right of the row. */
 const KEYS: Partial<Record<Command['do'], string>> = {
-  edit: 'Space', 'add-child': 'Tab', 'add-sibling': 'Enter', cut: 'Mod+X', copy: 'Mod+C', paste: 'Mod+V', duplicate: 'Mod+D', delete: 'Del', fold: '/', search: 'Mod+F', 'fit-all': 'Shift+1',
+  edit: 'Space', 'write-note': 'F4', 'add-child': 'Tab', 'add-sibling': 'Enter', cut: 'Mod+X', copy: 'Mod+C', paste: 'Mod+V', duplicate: 'Mod+D', delete: 'Del', fold: '/', search: 'Mod+F', 'fit-all': 'Shift+1',
 };
 
 /** [e] with its key shown (a submenu has none). */
