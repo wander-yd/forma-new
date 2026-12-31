@@ -373,8 +373,10 @@ export function foldKept(sheet: RawSheet, parts: RawTopic[], keep: RawTopic, tex
       delete more.position;
     }
     // What this topic keeps from a fold of its own.
-    // (Not of one that shows an .md: what it keeps is for that file's lines, not for these. It goes along as it is.)
-    const inner = x[KEEP_KEY] !== undefined && (stays || !docOf(x)) ? keptOf(x) : null;
+    // (Not of one that shows an .md: what it keeps is for that file's lines, not for these. It goes along as it is.
+    // Nor of one whose note an .md does not hold: what it keeps is for that note's lines, which stay in the .forma.)
+    const apart = !stays && silent !== undefined && (silent.has(x.id) || noteOf(x) === '');
+    const inner = x[KEEP_KEY] !== undefined && !apart && (stays || !docOf(x)) ? keptOf(x) : null;
     if (inner) {
       if (more) delete more[KEEP_KEY];
       const self = inner.lines?.find((r) => r.id === x.id && r.n <= 0);

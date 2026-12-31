@@ -16,7 +16,7 @@ import { isViewBox } from '../viewbox';
 import { hasFileKey } from '../filekey';
 import { childPicture } from '../attach/free';
 import { splitLineId } from '../note/syntax/lineid';
-import { markNumbered } from '../note/numbers';
+import { holdNumbersOff, markNumbered } from '../note/numbers';
 import { wholeTitles } from '../note/keep';
 import { type LinkRules, moveLinks } from '../note/movelinks';
 import { NUMBERS_KEY, SRC_KEY, type LineSrc, type Style, srcOf } from '../note/source';
@@ -183,6 +183,7 @@ export function makeDoc(live: RawSheet, id: string, file: string, from: string, 
   if (!t || docOf(t)) return null;
   const inside = hideInner(sheet, t);
   rewrite(t, from, file, map, rules);
+  holdNumbersOff([t]);
   const was = contents(t);
   if (displayOf(t).split) setDisplay(t, { split: false }); // (a card for every line would not hold subtasks)
   setDoc(t, { file, view: treeView(t) });

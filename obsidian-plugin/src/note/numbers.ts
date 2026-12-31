@@ -22,6 +22,17 @@ export function markNumbered(tops: RawTopic[]): void {
   }
 }
 
+/**
+ * Before [tops] are written as text that is read again (Turn into Markdown file): a parent of numbered lines that shows
+ * no numbers (made before Forma showed them) has the switch set off, so reading the lines again does not set it on.
+ */
+export function holdNumbersOff(tops: RawTopic[]): void {
+  for (const t of tops) {
+    if (t[NUMBERS_KEY] === undefined && attached(t).some(fromNumberedLine)) t[NUMBERS_KEY] = false;
+    holdNumbersOff(attached(t));
+  }
+}
+
 /** Has the menu of [t] "Show numbers": it has children, and they are numbered or were before. */
 export function canShowNumbers(t: RawTopic | null): t is RawTopic {
   return !!t && attached(t).length > 0 && (t[NUMBERS_KEY] !== undefined || attached(t).some(fromNumberedLine));
