@@ -20,11 +20,12 @@ import { plainTitle } from '../note/words';
 import type { WhenPickerOptions, WhenExtra } from '../ui/whenpicker';
 import { WhenSheet, askWhen } from '../mapview/whensheet';
 import { isPage } from '../page';
+import { isPageItem, pageItems, sendToPage } from '../mapview/sendpage';
 import type { ScreenParts } from './parts';
 
 /** Putting things where they belong: the tag box, the time, Move to…, and what quick capture adds. */
 export class ScreenFiling {
-  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'host' | 'linkFiles' | 'render' | 'shell' | 'where'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'boxes' | 'contentEl' | 'dialogs' | 'display' | 'doorFiles' | 'host' | 'linkFiles' | 'render' | 'shell' | 'store' | 'where'>) {}
 
   /**
    * Tags… (a Node's menu, the command of that name): the tag box over the selected Nodes and note boxes that take tags
@@ -109,7 +110,7 @@ export class ScreenFiling {
 
   /**
    * Move to…: a search box of branches (all but what is selected and what is under it); the picked one gets the
-   * selection as its last children, in one undo step, and stays selected. The plugin's "Move selected to…" too.
+   * selection as its last children, in one undo step, and stays selected. The plugin's "Move selected to…" too. After the branches come the other pages (screen/sendpage.ts).
    */
   moveTo(): void {
     if (!this.s.host.doc) return;
@@ -118,15 +119,16 @@ export class ScreenFiling {
     // One selection for both the list and the move, taken after any edit has finished.
     const ids = this.s.host.selectedIds.filter((x) => { const t = findTopic(root, x); return x !== root.id && !(t && (hasFileKey(t) || isFreeFrame(t))); });
     if (ids.length === 0) { this.s.shell.platform.notice('Select a node or note to move'); return; }
-    const items = branchList(root, ids);
+    const items = [...branchList(root, ids), ...pageItems(this.s)];
     void pickBranch(this.s.dialogs, this.s.shell.file()?.path ?? '', items, (item) => {
       if (!this.s.host.doc) return;
+      if (isPageItem(item)) { void sendToPage(this.s, item.file!, ids); return; }
       const r = this.s.host.doc.sheets[0].rootTopic;
       if (!this.s.host.change(() => moveToBranch(r, ids, item.id))) return; // nothing moved (already there)
       this.s.host.selectedIds = ids.filter((x) => findTopic(r, x));
       this.s.render();
       this.s.shell.platform.notice(`Moved to ${item.path}`);
-    }, 'Move to… (type a branch)');
+    }, 'Move to… (type a branch or a page)');
   }
 
   /** Every branch of this map, for quick capture's @ list (src/obsidian/capture.ts), or null while it has not loaded (then the file is read). */

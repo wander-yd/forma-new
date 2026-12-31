@@ -245,4 +245,27 @@ export async function doorChecks({ part, open, ok, same }) {
     same(await m(() => map.kidsOf('a')), []);
     await page.close();
   });
+
+  await part('doors: Move to… sends a Node to the Inbox of another page, and Undo (desktop)', async () => {
+    const { page, m, at } = await open(false);
+    const settle = async () => { await m(() => map.doorsIdle()); await page.waitForTimeout(150); };
+    await m(() => map.putForma('Work.forma', [{ id: 'w', title: 'Week' }]));
+    await settle();
+    const before = await m(() => map.kidsOf('root')), there = await m(() => map.fileTree('Work.forma'));
+    const b = await at('B');
+    await m(([x, y]) => map.contextMenu(x, y), [b.x, b.y]);
+    await m(() => map.pick(['Move to…']));
+    await page.locator('small', { hasText: /^Work ›$/ }).click();
+    await page.locator('small', { hasText: 'Work › Inbox' }).waitFor();
+    await page.keyboard.press('Enter'); // Inbox is first
+    await settle();
+    same(await m(() => map.kidsOf('root')), before.filter((id) => id !== 'b'), 'B left this map');
+    ok((await m(() => map.fileTree('Work.forma'))).includes('Inbox/B'), 'B is in the Inbox of the other page');
+    ok((await m(() => map.notices())).some((t) => t.includes('Moved to Work › Inbox')), 'the message says where');
+    ok(await m(() => map.noticeButton('Undo')), 'with an Undo');
+    await settle();
+    same(await m(() => map.kidsOf('root')), before, 'Undo: B is back where it was');
+    same(await m(() => map.fileTree('Work.forma')), there, 'and the other page is as before, the Inbox gone');
+    await page.close();
+  });
 }

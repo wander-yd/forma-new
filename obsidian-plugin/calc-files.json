@@ -201,6 +201,7 @@
     "src/outline/rows.ts",
     "src/page.ts",
     "src/pagelist.ts",
+    "src/pagesend.ts",
     "src/pagetree.ts",
     "src/paste.ts",
     "src/pasteoptions.ts",

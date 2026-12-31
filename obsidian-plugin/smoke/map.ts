@@ -564,6 +564,13 @@ const map = {
   /** A command of the bars and menus, as their buttons send it. */
   send(c: Command): void { host.send(c); },
   kidsOf: (id: string): string[] => attached(findTopic(root(), id) ?? { id: '' }).map((t) => t.id),
+  /** The titles of everything in file [p], each with its path from the central Node; null without the file. */
+  fileTree: (p: string): string[] | null => {
+    const b = vault.files.get(p);
+    if (!b) return null;
+    const walk = (t: RawTopic, above: string): string[] => [...attached(t), ...detachedOf(t)].flatMap((c) => [`${above}${c.title ?? ''}`, ...walk(c, `${above}${c.title ?? ''}/`)]);
+    return walk(readMap(b).sheets[0].rootTopic, '');
+  },
   /** The ids of the central Node's branches in the Forma file [p] as saved, then of what stands on its page, null when there is no such file. */
   fileKids: (p: string): string[] | null => { const b = vault.files.get(p); if (!b) return null; const r = readMap(b).sheets[0].rootTopic; return [...attached(r), ...detachedOf(r)].map((t) => t.id); },
   /** The title of the Forma file [p] when it is a page (as saved), null for a mind map, no such file or no title. */
