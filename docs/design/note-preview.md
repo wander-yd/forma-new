@@ -30,6 +30,14 @@ What Forma takes: the icon after the title (XMind, MindManager), a popover with 
 - **Cards:** an in-place board card already shows its note's first lines when the Note field is on. The mark shows on a card only when its note is not shown (Compact cards, or Note switched off in Display), at the end of the title row. Sprint cards show no note text, so they always show the mark.
 - **Tags and pictures:** tag chips and pictures go under the title as before; the mark stays on the title's first line.
 
+## Add note (2026-12-31)
+
+To comment on a Node the owner had to drag it out, turn it into a note, type, and drag it back: a Node with no note had no way to get one.
+
+- **Add note** (right-click a Node, a lane or a card; phone ⋮ or card menu) types in the Node's note where it is: desktop in the same window as above, opened empty beside the Node; phone in the note page. **F4** does the same for the one selected Node (XMind's key); on a Node that has a note it is **Edit note**, the caret at the end.
+- Nothing typed leaves nothing behind; typing is one undo step. The words go in XMind's note field, so the file format does not change.
+- Not offered where a note would redraw the thing as something else or has no home: note boxes, a floating Node with nothing under it (it would become a note box), a Node drawn as the note it was made from, a Node that shows an `.md`, a page's title, boards and other boxes.
+
 ## The preview window (desktop)
 
 - **When it opens:** the mouse rests on a Node with a note for 0.5 s, or on its mark for 0.2 s. On a board or Sprint card only the mark opens it (cards are small and are dragged often). Moving to another Node with a note while a window is open switches at once.

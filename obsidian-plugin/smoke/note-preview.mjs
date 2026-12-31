@@ -269,4 +269,71 @@ export async function notePreviewChecks({ part, open, ok, same }) {
     await m(() => map.closeMenu());
     await page.close();
   });
+
+  await part('add a note (desktop): F4 and the menu', async () => {
+    const { page, m, at } = await open(false);
+    const wait = (ms) => page.waitForTimeout(ms);
+    await m(() => map.select(['A1'])); await m(() => map.focus());
+    const view0 = await m(() => map.viewport());
+    await page.keyboard.press('F4'); await wait(100);
+    ok((await m(() => map.editing())) === '' && (await m(() => map.preview()))?.title === 'A1', 'F4 on a Node with no note opens its window, empty, ready to type');
+    await page.keyboard.type('my comment'); await page.keyboard.press('Escape'); await wait(450);
+    same([await m(() => map.topicNote('A1')), await m(() => map.preview())], ['my comment', null], 'Esc writes the note and closes');
+    ok((await m(() => map.noteMark('A1')))?.inside, 'the Node has the note icon now');
+    const view1 = await m(() => map.viewport());
+    ok(still(view0, view1), 'the view did not move');
+    await m(() => map.undo()); await wait(450);
+    same(await m(() => map.topicNote('A1')), '', 'one undo takes it away again');
+    // The right-click menu says Add note; nothing typed leaves nothing behind.
+    const a1 = await at('A1', 'left');
+    await page.mouse.click(a1.x, a1.y, { button: 'right' }); await wait(150);
+    ok((await m(() => map.menu())).some((i) => i.title === 'Add note'), 'the menu has Add note');
+    await m(() => map.pick(['Add note'])); await wait(100);
+    ok((await m(() => map.editing())) === '', 'Add note opens the window to type in');
+    await page.keyboard.press('Escape'); await wait(450);
+    ok((await m(() => map.noteMark('A1'))) === null, 'left empty, there is no note');
+    // With a note: Edit note, and the caret is at its end.
+    await m(() => map.setNoteOf('A1', 'first')); await wait(450);
+    await m(() => map.select(['A1'])); await m(() => map.focus());
+    await page.keyboard.press('F4'); await wait(100);
+    await page.keyboard.type(' more'); await page.keyboard.press('Escape'); await wait(450);
+    same(await m(() => map.topicNote('A1')), 'first more', 'F4 on a Node with a note adds to its end');
+    // A card of a board takes F4 too: the window stands by the card, though the Node is not drawn on the map.
+    const a = await at('A', 'left');
+    await page.mouse.click(a.x, a.y, { button: 'right' }); await wait(150);
+    await m(() => map.pick(['Turn into', 'Turn into Kanban'])); await wait(450);
+    await page.locator('[data-local-board] [data-row] [data-column="backlog"] .fk-add').first().click(); await wait(100);
+    await page.keyboard.type('Card'); await page.keyboard.press('Escape'); await wait(450);
+    await page.locator('[data-local-board] [data-task]').first().click(); await wait(100);
+    await page.keyboard.press('F4'); await wait(100);
+    ok((await m(() => map.preview()))?.title === 'Card' && (await m(() => map.editing())) === '', 'F4 on a card opens its note window');
+    await page.keyboard.type('on a card'); await page.keyboard.press('Escape'); await wait(450);
+    same(await m(() => map.topicNote('Card')), 'on a card', 'and writes the card\'s note');
+    await page.close();
+  });
+
+  await part('add a note (phone): the menu', async () => {
+    const { page, m, at } = await open(true);
+    const wait = (ms) => page.waitForTimeout(ms);
+    const p = await at('A1', 'left');
+    await page.touchscreen.tap(p.x, p.y); await wait(450);
+    await m((l) => map.clickButton(l), '⋮'); await wait(150);
+    ok((await m(() => map.menu()))[0]?.title === 'Add note', 'the ⋮ menu starts with Add note');
+    await m(() => map.pick(['Add note'])); await wait(450);
+    ok((await m(() => map.editing())) === '' && (await m(() => map.notePage())) !== null, 'the note page opens, ready to type');
+    await page.keyboard.type('from the phone'); await wait(50);
+    const done = await m(() => map.pagePoint('.fn-page-done', 0));
+    await page.touchscreen.tap(done.x, done.y); await wait(450);
+    same(await m(() => map.topicNote('A1')), 'from the phone', '✓ writes it into the Node');
+    await m(() => document.querySelector('[data-note-page] .fn-page-x').click()); await wait(450);
+    ok((await m(() => map.notePage())) === null && (await m(() => map.noteMark('A1'))) !== null, 'the page closes, the Node has its icon');
+    // F4 (a keyboard) on another Node while the page of an empty Add note is still open: that Node's page replaces it.
+    for (const title of ['A2', 'B']) {
+      await m((t) => { map.select([t]); map.focus(); }, title); await wait(150);
+      await page.keyboard.press('F4'); await wait(450);
+      ok((await m(() => map.notePage()))?.text.startsWith(title) && (await m(() => map.editing())) === '', `F4 opens the page of ${title}`);
+      await m(() => document.querySelector('[data-note-page] .fn-page-done').click()); await wait(150);
+    }
+    await page.close();
+  });
 }
