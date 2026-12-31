@@ -122,7 +122,8 @@ function drawSubs(card: HTMLElement, c: SprintCard, ctx: SubContext): void {
       continue;
     }
     if (row.kind === 'done') {
-      const fold = button(list, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => ctx.hooks.fold(row.parent));
+      // The done tasks just opened are not to be cut off either.
+      const fold = button(list, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => { if (!row.unfolded) ctx.hooks.more(c.topic.id); ctx.hooks.fold(row.parent); });
       fold.dataset.look = '';
       fold.className = 'fs-subdone';
       fold.style.setProperty('--fs-depth', String(row.depth));

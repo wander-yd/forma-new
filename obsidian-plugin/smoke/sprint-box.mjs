@@ -853,6 +853,15 @@ export async function sprintBoxChecks({ part, open, same, ok }) {
     await settle(page);
     same(await card('a').locator('[data-sub="deep0"]').count(), 1, 'the arrow opens a task');
     same([(await ids()).length, await less().textContent()], [17, 'Show less'], 'and the card shows its whole list, so what was opened is in sight');
+    // The done tasks at the end of a long list: opening their line shows them, it does not leave them behind the "+N".
+    await less().click();
+    await m(() => { for (const id of ['x11', 'x12', 'x13']) map.graft('a', { id: id + 'd', title: id + ' done', formaTask: { status: 'done' } }); map.look(-200, -150, 1); });
+    await settle(page);
+    await less().click();
+    await settle(page);
+    await card('a').locator('.fs-subdone').click();
+    await settle(page);
+    same(await card('a').locator('[data-sub="x13d"]').count(), 1, 'the done line opens in sight');
   });
 
   // ---- S-3: add subtasks (Tab, the menu) and drag them: out of the card into a column, or onto another card or subtask

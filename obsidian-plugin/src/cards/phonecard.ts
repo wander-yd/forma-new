@@ -145,7 +145,7 @@ function drawPhoneSubs(parent: HTMLElement, c: SprintCard, colour: string, ctx: 
       continue;
     }
     if (row.kind === 'done') {
-      const fold = button(parent, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => ctx.hooks.fold(row.parent));
+      const fold = button(parent, (row.unfolded ? '▾ ' : '▸ ') + `${row.count} done`, () => { if (!row.unfolded) ctx.hooks.more(c.topic.id); ctx.hooks.fold(row.parent); });
       fold.dataset.look = '';
       fold.className = 'fsp-subdone';
       fold.style.setProperty('--fs-pdepth', String(row.depth + 1));
