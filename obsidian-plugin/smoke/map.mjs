@@ -304,7 +304,7 @@ await part('desktop', async () => {
     same(await m(() => map.selected()), ['A2'], 'Mac: a plain click after a Ctrl+click selects normally');
   }
   await rightClick(blank);
-  same(titles(await m(() => map.menu())), ['New note', 'New flowchart', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'Pitch', 'Share…', 'All keys'], 'right-click empty space');
+  same(titles(await m(() => map.menu())), ['New note', 'New Node', 'New flowchart', '---', 'Paste', 'Paste as separate notes', 'Add Markdown file…', 'Boundary here', '---', 'Search', 'Fit whole map', 'Recentre', 'Turn into page', '---', 'Pitch', 'Share…', 'All keys'], 'right-click empty space');
   same(await m(() => map.selected()), [], 'right-click on empty space clears the selection');
   await m(() => map.closeMenu()); await settle();
 
@@ -722,7 +722,7 @@ await part('phone', async () => {
   await tap(blank);
   same(await m(() => map.pills()), { topic: null, blank: null }, 'phone: first tap on empty space only clears the selection');
   await tap(blank);
-  same((await m(() => map.pills())).blank, ['New note', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Share…', 'Pitch'], 'phone: a tap on empty space with nothing selected shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'New Node', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Share…', 'Pitch'], 'phone: a tap on empty space with nothing selected shows Paste');
   await m(() => map.setClipboard('Call Sam\n- flights\n- hotel'));
   await tapPill('Paste');
   same(await m(() => map.tree()), 'Central(A(A1),B(A1)) [note:Shopping/- eggs/- milk] [note:Call Sam/- flights/- hotel]', 'phone: Paste on empty space makes a note');
@@ -1493,10 +1493,68 @@ await part('new note by double-tap (phone)', async () => {
 
   // A single tap, or a slow second tap, is not a double tap: with nothing selected a tap shows Paste, the next hides it.
   await page.touchscreen.tap(blank.x, blank.y); await settle();
-  same((await m(() => map.pills())).blank, ['New note', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Share…', 'Pitch'], 'phone: a single tap on empty space still shows Paste');
+  same((await m(() => map.pills())).blank, ['New note', 'New Node', 'New flowchart', 'Paste', 'Add Markdown file…', 'Add files…', 'Boundary here', 'Share…', 'Pitch'], 'phone: a single tap on empty space still shows Paste');
   await page.touchscreen.tap(blank.x, blank.y); await settle();
   same(await m(() => map.tree()), TREE, 'phone: two slow taps add no note');
   same((await m(() => map.pills())).blank, null, 'phone: …the second one hides Paste, as before');
+  await page.close();
+});
+
+// "New Node" on empty space (phone todo: "tap cant choose to create node"): a floating Node, typed in at once, as a note is.
+await part('new Node from empty space (phone)', async () => {
+  const { page, m } = await open(true);
+  const settle = () => page.waitForTimeout(450);
+  const TREE = 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]';
+  const blank = { x: 300, y: 560 };
+  const newNode = async (p) => { await page.touchscreen.tap(p.x, p.y); await settle(); await m(() => map.clickButton('New Node')); await settle(); };
+
+  await newNode(blank);
+  same(await m(() => map.editing()), '', 'phone: New Node opens with the caret in it');
+  await page.keyboard.type('Idea');
+  await m(() => map.clickButton('Done')); await settle();
+  same(await m(() => map.tree()), TREE + ' [Idea]', 'phone: New Node makes a floating Node, not a note');
+  await m(() => map.clickButton('Undo (Ctrl+Z)')); await settle();
+  same(await m(() => map.tree()), TREE, 'phone: …and one undo takes it away');
+
+  await newNode(blank);
+  await m(() => map.clickButton('Done')); await settle();
+  same(await m(() => map.tree()), TREE, 'phone: an empty new Node is taken away again');
+
+  // The typing bar's Add child keeps the new Node and goes on under it.
+  await newNode(blank);
+  await page.keyboard.type('Top');
+  await m(() => map.clickButton('Add child (Tab)')); await settle();
+  await page.keyboard.type('Under');
+  await m(() => map.clickButton('Done')); await settle();
+  same(await m(() => map.tree()), TREE + ' [Top(Under)]', 'phone: a child of the new Node is added from the typing bar');
+
+  // Only a tag typed and picked: the words stay as typed, not a blank Node.
+  await newNode({ x: 300, y: 700 });
+  await page.keyboard.type('#idea');
+  await page.keyboard.press('Tab'); await settle();
+  await m(() => map.clickButton('Done')); await settle();
+  same(await m(() => map.tree()), TREE + ' [Top(Under)] [#idea]', 'phone: a tag alone is kept as the words of the Node');
+  await page.close();
+});
+
+await part('new Node from empty space (desktop)', async () => {
+  const { page, m } = await open(false);
+  const settle = () => page.waitForTimeout(450);
+  const TREE = 'Central(A(A1,A2),B) [note:Shopping/- eggs/- milk]';
+  const spot = { x: 760, y: 610 };
+  await page.mouse.click(spot.x, spot.y, { button: 'right' }); await m(() => map.pick(['New Node'])); await settle();
+  same(await m(() => map.editing()), '', 'New Node: opens with the caret in it');
+  await page.keyboard.type('From menu');
+  await page.keyboard.press('Enter'); await settle();
+  same(await m(() => map.tree()), TREE + ' [From menu]', 'New Node: a floating Node with the words');
+  const r = await m(() => map.rect('From menu'));
+  ok(r.left <= spot.x && spot.x <= r.right && r.top <= spot.y && spot.y <= r.bottom, 'New Node: it is where the menu was asked for');
+  await m(() => map.focus());
+  await page.keyboard.press('Control+z'); await settle();
+  same(await m(() => map.tree()), TREE, 'New Node: one Ctrl+Z takes it away');
+  await page.mouse.click(spot.x, spot.y, { button: 'right' }); await m(() => map.pick(['New Node'])); await settle();
+  await page.keyboard.press('Escape'); await settle();
+  same(await m(() => map.tree()), TREE, 'New Node: Escape with nothing typed leaves nothing');
   await page.close();
 });
 
