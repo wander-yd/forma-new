@@ -61,6 +61,22 @@ export function isNoteAt(root: RawTopic, id: string, index?: TopicIndex): boolea
   return isNoteBox(t, at.list === 'detached' && at.parent === root);
 }
 
+/**
+ * Can Node [id] have its note typed in, or be given one (Add note)? Not a note box (its text is its own), a Node that
+ * shows an .md (the words live there) or one that is not in this file. A Node with no note yet is refused too where a
+ * note would redraw it as something else: a floating Node with nothing under it would become a note box, and one drawn
+ * as the note it was made from would lose that look.
+ */
+export function takesNodeNote(root: RawTopic, id: string): boolean {
+  const at = parentOf(root, id);
+  const t = id === root.id ? root : at ? (at.parent.children![at.list] as RawTopic[])[at.index] : null;
+  if (!t || docOf(t) !== null) return false;
+  const floating = !!at && at.list === 'detached' && at.parent === root;
+  if (isNoteBox(t, floating)) return false;
+  if (noteOf(t).trim() !== '') return true;
+  return !drawnAsNote(t) && !isNoteBox({ ...t, notes: { plain: { content: 'x' } } }, floating);
+}
+
 /** Is [t] a Node made from a note (Turn into one node), all of the note's lines in its title? */
 export const madeFromNote = (t: RawTopic): boolean => t[NOTE_FLAG] === false && noteOf(t) === '';
 

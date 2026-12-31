@@ -46,8 +46,8 @@ export interface PreviewHost {
   pictures(id: string): Pictures;
   /** The Node with a note under the pointer, and whether the pointer is on its icon; null for anything else. */
   target(e: { clientX: number; clientY: number; target?: EventTarget | null }): { id: string; via: 'icon' | 'node' } | null;
-  /** Node [id] now, or null when it is gone or has no note. */
-  node(id: string): PreviewNode | null;
+  /** Node [id] now, or null when it is gone or has no note. [bare]: it may have none yet (one is being written). */
+  node(id: string, bare?: boolean): PreviewNode | null;
   /** Something is going on that the window must stay out of (a drag, a press, typing, a menu, the note page). */
   busy(): boolean;
   /** A link in the note was pressed. */
@@ -89,6 +89,8 @@ export class NotePreview {
   private blocked: string | null = null;
   /** The note is being typed in (NP4): the editor, the text it opened with. */
   private editing: { id: string; editor: NoteEditor; initial: string } | null = null;
+  /** The Node whose window was opened to write in ([write]): it may have no note yet. */
+  private writing: string | null = null;
   private offDiagrams: (() => void) | null = null;
   /** A click on the text waits this long for a second click (a double click selects a word, it does not type). */
   private clickTimer = 0;
@@ -168,15 +170,18 @@ export class NotePreview {
     const s = this.shown;
     if (!s) return;
     // Typing: the note is not written until it ends, so the Node only has to be where it was.
-    const n = this.editing || !this.host.busy() ? this.host.node(s.id) : null;
+    const n = this.editing || !this.host.busy() ? this.node(s.id) : null;
     const r = n?.rect;
     if (!n || (!this.editing && keyOf(n) !== s.key) || Math.abs(r!.x - s.rect.x) > 0.5 || Math.abs(r!.y - s.rect.y) > 0.5 || Math.abs(r!.w - s.rect.w) > 0.5 || Math.abs(r!.h - s.rect.h) > 0.5) this.close('moved');
   }
 
+  /** Node [id] as the window shows it. */
+  private node(id: string): PreviewNode | null { return this.host.node(id, id === this.writing); }
+
   /** Opens (or replaces) the window of Node [id]. */
   private show(id: string): void {
     if (this.editing) return;
-    const n = this.host.node(id);
+    const n = this.node(id);
     if (!n) { this.close('moved'); return; }
     this.close('moved');
     const host = this.host.contentEl;
@@ -245,9 +250,22 @@ export class NotePreview {
 
   /** Types in the note of Node [id] (a click on its icon): its window opens if it is not open, and the caret goes at the end. */
   edit(id: string): void {
+    this.writing = null;
+    this.type(id);
+  }
+
+  /** The same from Add note or Edit note (menus, F4): the Node may have no note yet; its window opens empty. */
+  write(id: string): void {
+    if (this.editing?.id === id) return;
+    this.writing = id;
+    this.type(id);
+  }
+
+  private type(id: string): void {
     if (this.editing?.id === id) return;
     if (this.editing) this.stopEdit(true);
-    if (this.shown?.id !== id) this.show(id);
+    // (Shown again: a window the mouse opened before may be of the Node as it was.)
+    if (this.shown?.id !== id || this.writing === id) this.show(id);
     if (this.shown?.id === id) this.startEdit();
   }
 
@@ -257,7 +275,7 @@ export class NotePreview {
     if (!s || this.editing || this.host.viewOnly) return;
     this.win.clearTimeout(this.openTimer); // a window waiting to open for another Node does not replace this one
     this.pending = null;
-    const n = this.host.node(s.id);
+    const n = this.node(s.id);
     const old = s.el.querySelector<HTMLElement>(':scope > .fn-note');
     if (!n || !old) return;
     const id = s.id, el = s.el, doc = el.ownerDocument;
@@ -300,7 +318,7 @@ export class NotePreview {
   private refit(): void {
     const s = this.shown, e = this.editing;
     if (!s || !e) return;
-    const n = this.host.node(s.id);
+    const n = this.node(s.id);
     if (!n) return;
     const host = this.host.contentEl;
     const at = placePreview(n.rect, n.side, { w: s.el.offsetWidth, h: s.el.offsetHeight }, { w: host.clientWidth, h: host.clientHeight });

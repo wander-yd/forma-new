@@ -3,6 +3,7 @@
 import { setBalanced } from '../sides';
 import { type RawTopic, type RawSheet, MANY_IDS, detachedOf, findTopic, indexTopics } from '../xmind';
 import { NOTE_ACTIONS, type NoteAction } from '../note/actions';
+import { takesNodeNote } from '../note/model';
 import { placeClear } from '../placement';
 import { addChild, addSibling, toggleFold, resetWidth } from '../edit';
 import type { Command } from '../viewhost';
@@ -14,7 +15,7 @@ import type { ScreenParts } from './parts';
 
 /** What a picked menu item, a button or a key does to the map (the bus's commands, viewhost.ts Command). */
 export class ScreenCommands {
-  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pdfNotes' | 'pageTurn' | 'pins' | 'pitch' | 'places' | 'render' | 'sharing' | 'shell' | 'where' | 'viewport'>) {}
+  constructor(private readonly s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boundaries' | 'boxes' | 'connectors' | 'doors' | 'editing' | 'filing' | 'fitting' | 'freeFiles' | 'freeFrames' | 'gestures' | 'host' | 'keepCorner' | 'links' | 'mapLayout' | 'menus' | 'noteFiles' | 'notePages' | 'notePictures' | 'objects' | 'pdfNotes' | 'pageTurn' | 'pins' | 'pitch' | 'places' | 'preview' | 'render' | 'sharing' | 'shell' | 'where' | 'viewport'>) {}
 
   run(c: Command): void {
     // A space object's own command (Turn into Kanban, Show Sprint, End Sprint, a picture's items) is the object's.
@@ -34,6 +35,7 @@ export class ScreenCommands {
       case 'connector-menu': this.s.menus.ofConnector(c.of, c.event); break;
       case 'board-open': this.s.places.show(c.id); break;
       case 'show-note': this.s.notePages.open(c.id); break;
+      case 'write-note': this.writeNote(c.id); break;
       case 'pdf-line': this.s.pdfNotes.run(c); break;
       case 'link-back': this.s.links.goBack(); break;
       case 'add-link': {
@@ -197,6 +199,19 @@ export class ScreenCommands {
   private onPageTitle(): boolean {
     const root = this.s.host.doc?.sheets[0].rootTopic;
     return !!root && this.s.host.selected === root.id && isPage(root);
+  }
+
+  /** Add note, Edit note and F4: a phone types in the note page, a desktop in the Node's note window. */
+  private writeNote(id: string): void {
+    this.s.host.finishEditing?.(true);
+    const root = this.s.host.doc?.sheets[0].rootTopic;
+    // The same refusals as the menus (F4 comes here with any selection): a page's title, a board or other box, a note box.
+    const box = this.s.boxes.find((b) => b.id === id);
+    if (!root || this.s.host.viewOnly || (id === root.id && isPage(root)) || box?.panel || box?.noteLines || !takesNodeNote(root, id)) return;
+    if (this.s.shell.platform.isPhone) { this.s.notePages.write(id); return; }
+    this.s.host.selected = id;
+    this.s.render(true);
+    this.s.preview.write(id);
   }
 
   addChild(): void {

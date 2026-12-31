@@ -32,18 +32,21 @@ export function noteWindow(s: Pick<ScreenParts, 'backlinks' | 'bars' | 'boxes' |
       const at = s.viewport.toWorld(p);
       return { id: b.id, via: onMark(b, at.x, at.y) ? 'icon' : 'node' };
     },
-    node: (id) => {
+    node: (id, bare) => {
       const b = s.boxes.find((x) => x.id === id);
       const doc = s.host.doc;
       const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
-      if (!t || !hasNote(t)) return null;
+      if (!t || (!bare && !hasNote(t))) return null;
       const note = noteOf(t);
-      if (b?.noteMark) return { title: b.lines.join(' ').trim(), note, rect: s.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
+      // (A Node getting its first note has no icon yet: the window stands by the Node all the same.)
+      if (b && (b.noteMark || (bare && !b.panel && !b.noteLines))) return { title: b.lines.join(' ').trim(), note, rect: s.viewport.rectToScreen({ x: b.x, y: b.y, w: b.w, h: b.h }), side: b.side };
       // A card of a board or a Sprint box: beside the card (its page icon is what the mouse is on), to the right first.
       // The icon the mouse is on (the same Node can be a card in a board and in a Sprint box); after a redraw, the first with its id.
       const over = iconOver?.isConnected && iconOver.dataset.noteIcon === id ? iconOver : null;
       const icon = over ?? [...s.contentEl.querySelectorAll<HTMLElement>('[data-note-icon]')].find((x) => x.dataset.noteIcon === id);
-      const at = (icon?.closest<HTMLElement>('[data-task],[data-scard],[data-cand],[data-sub]') ?? icon)?.getBoundingClientRect();
+      // (A card, lane title or row with no icon, its note not there yet or shown on it: the thing itself.)
+      const card = bare && !icon ? s.contentEl.querySelector<HTMLElement>(['task', 'sub', 'lane-title', 'scard', 'gantt-row'].map((k) => `[data-${k}="${CSS.escape(id)}"]`).join()) : null;
+      const at = (icon?.closest<HTMLElement>('[data-task],[data-scard],[data-cand],[data-sub]') ?? icon ?? card)?.getBoundingClientRect();
       if (!at) return null;
       const origin = s.contentEl.getBoundingClientRect();
       return { title: plainTitle(t.title ?? '').trim(), note, rect: { x: at.left - origin.left, y: at.top - origin.top, w: at.width, h: at.height }, side: 1 };

@@ -132,6 +132,8 @@ export class ScreenKeys {
     // Every key in one window. A Chinese input method types the full-width question mark.
     else if ((k === '?' || k === '？') && !e.altKey) run = () => this.s.host.send({ do: 'keys' });
     else if (hover) run = hover;
+    // XMind's F4: type in the selected Node's note (with none yet, a new one).
+    else if (k === 'F4' && !e.altKey && !e.shiftKey && this.s.host.selected && this.s.host.selectedIds.length === 1) run = () => this.s.host.send({ do: 'write-note', id: this.s.host.selected! });
     else if (e.altKey && k === 'ArrowLeft') run = () => this.s.links.goBack();
     // Levels (path-bar.md): up one level, and from the top of a file up to the file with a door to it; down through the selected door.
     else if (e.altKey && !e.shiftKey && k === 'ArrowUp') run = () => this.s.where.up();

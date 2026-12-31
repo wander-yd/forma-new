@@ -42,6 +42,7 @@ export const SHEET: readonly SheetSection[] = [
       on('Add a Node after it', 'Enter'),
       on('Add a Node before it', 'Shift+Enter'),
       on('Edit the title', 'F2', ' '),
+      on('Add or edit its note', 'F4'),
       on('Delete', 'Delete', 'Backspace'),
       on('Fold or unfold', '/', 'Mod+/'),
       on('Go to the next Node', ...ARROWS),

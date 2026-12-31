@@ -34,6 +34,9 @@ export class ScreenNotePages {
   /** Where the view was when a card of a Sprint box opened its note's page: the view goes back there when the page closes (M5). */
   private sprintReturn: Pan | null = null;
 
+  /** The Node whose page was opened to write its first note (Add note): it has none until something is typed. */
+  private writing: string | null = null;
+
   /** Is [b] a note box with words to read (not one whose .md is missing or not read yet)? */
   private reads(b: Box): boolean { return !!b.noteLines && (!b.doc || b.doc.state === 'open'); }
 
@@ -43,7 +46,7 @@ export class ScreenNotePages {
   private holder(id: string): RawTopic | null {
     const root = this.s.host.doc?.sheets[0].rootTopic;
     const t = root && !this.noteBox(id) ? findTopic(root, id) : null;
-    return t && hasNote(t) ? t : null;
+    return t && (hasNote(t) || id === this.writing) ? t : null;
   }
 
   private textOf(id: string): string | null {
@@ -197,6 +200,7 @@ export class ScreenNotePages {
       },
       layoutChanged: () => {
         if (this.page.isOpen !== this.wasOpen) { this.wasOpen = this.page.isOpen; this.s.shell.pageChanged?.(this.wasOpen); }
+        if (!this.page.isOpen) this.writing = null;
         if (!this.page.isOpen && this.sprintReturn) {
           const back = this.sprintReturn;
           this.sprintReturn = null;
@@ -215,6 +219,14 @@ export class ScreenNotePages {
     if (this.page.id !== id) this.open(id);
     this.page.startTyping();
     this.s.cancelReveal(); // opening the page asked to bring the note up above a half sheet: the page now covers the view
+  }
+
+  /** Add note: the page of Node [id], with no note yet, typed in at once. */
+  write(id: string): void {
+    this.page.close(); // (an earlier Add note's page: closing it forgets which Node was being written)
+    this.writing = id;
+    this.typeIn(id);
+    if (this.page.id !== id) this.writing = null;
   }
 
   /** Opens note [id] as a page: selected, and brought up above the sheet. */
