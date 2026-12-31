@@ -556,7 +556,7 @@ console.log('ok - map view modules');
   assert.deepEqual(blankMenu(null, true).map((e) => e !== '-' && 'title' in e && e.title), ['New note', 'New Node', false, 'Paste', 'Paste as separate notes', 'Add Markdown file…', false, 'Search', 'Fit whole map', 'Back to top', false, 'All keys'], 'empty space on a page');
   assert.deepEqual(blankMenu(null, false, 'page').map((e) => e !== '-' && 'title' in e && e.title), ['New note', 'New Node', false, 'Paste', 'Paste as separate notes', 'Add Markdown file…', false, 'Search', 'Fit whole map', 'Recentre', 'Turn into page', false, 'All keys'], 'empty space of a mind map: it can be turned into a page');
   assert.deepEqual(blankMenu(null, true, 'map').map((e) => e !== '-' && 'title' in e && e.title), ['New note', 'New Node', false, 'Paste', 'Paste as separate notes', 'Add Markdown file…', false, 'Search', 'Fit whole map', 'Back to top', 'Turn back into mind map', false, 'All keys'], 'empty space of a page made from a map');
-  assert.deepEqual(blankMenu({ canNew: true, without: [], daywheel: true }).slice(0, 4).map((e) => e !== '-' && 'title' in e && e.title), ['New note', 'New Node', 'New Sprint here…', 'Daywheel here'], 'the master map on a desktop: a Daywheel box there');
+  assert.deepEqual(blankMenu({ canNew: true, without: [], daywheel: true }).slice(0, 5).map((e) => e !== '-' && 'title' in e && e.title), ['New note', 'New Node', 'New Sprint here…', 'Daywheel here', false], 'the master map on a desktop: a Daywheel box there');
   assert.deepEqual(item(blankMenu(), 'New note'), { do: 'new-note' });
   assert.deepEqual(item(blankMenu(), 'New Node'), { do: 'new-node' }, 'a Node is made from empty space as a note is');
   assert.deepEqual(item(blankMenu(), 'Search'), { do: 'search' });

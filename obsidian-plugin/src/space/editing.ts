@@ -564,6 +564,8 @@ export class Editing {
    * ([save] false), and it goes away without a trace.
    */
   private typedNewNode(pending: PendingNote, text: string, save: boolean, picked?: Picked, place?: (t: RawTopic) => void): void {
+    // As for a note: a Node whose only words were picked as tags keeps them as typed, not a blank Node with chips.
+    if (save && picked && picked.tags.length > 0 && text.trim() === '') { text = picked.tags.map((name) => `#${name}`).join(' '); picked = undefined; }
     if (!save || (text.trim() === '' && !picked)) { this.discardPendingNote(); return; }
     this.pendingNote = null;
     this.view.host.commitNewNode(pending, text, picked, place);

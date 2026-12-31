@@ -1485,6 +1485,13 @@ await part('new Node from empty space (phone)', async () => {
   await page.keyboard.type('Under');
   await m(() => map.clickButton('Done')); await settle();
   same(await m(() => map.tree()), TREE + ' [Top(Under)]', 'phone: a child of the new Node is added from the typing bar');
+
+  // Only a tag typed and picked: the words stay as typed, not a blank Node.
+  await newNode({ x: 300, y: 700 });
+  await page.keyboard.type('#idea');
+  await page.keyboard.press('Tab'); await settle();
+  await m(() => map.clickButton('Done')); await settle();
+  same(await m(() => map.tree()), TREE + ' [Top(Under)] [#idea]', 'phone: a tag alone is kept as the words of the Node');
   await page.close();
 });
 
