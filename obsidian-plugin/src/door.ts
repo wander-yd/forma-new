@@ -74,8 +74,6 @@ export interface DoorPeek {
   title: string;
   /** [title] as it was worked out before note/words.ts, when that differs: what an older door may have seen. */
   was?: string;
-  /** A page's first Node (see landingOf); left out for a mind map and an empty page. */
-  landing?: string;
   /** The first level: the central Node's branches, then what floats on the space; each with its own first level. */
   items: { title: string; kids: string[] }[];
 }
@@ -105,8 +103,7 @@ export function peekOf(root: RawTopic): DoorPeek {
   const own = plainLine(root.title ?? '');
   const title = own === DEFAULT_ROOT ? '' : own;
   const was = fileLine(root.title ?? '');
-  const landing = landingOf(root);
-  return { id: root.id, title, ...(title !== '' && was !== title ? { was } : {}), ...(landing !== null ? { landing } : {}), items };
+  return { id: root.id, title, ...(title !== '' && was !== title ? { was } : {}), items };
 }
 
 /** The name of a vault path without its folder and extension ("Areas/RA.forma" is "RA"). */

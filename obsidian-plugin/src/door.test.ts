@@ -48,7 +48,6 @@ console.log('ok - what a door keeps');
   assert.equal(landingOf(page([at('frame', 50, { formaFrame: { width: 100, height: 100 } }), at('lone', 100)])), 'lone', 'never a frame');
   const folded = at('box', 0, { formaFrame: { width: 600, height: 400, folded: ['inside'] } });
   assert.equal(landingOf(page([folded, at('inside', 100, tree), at('seen', 900)])), 'seen', 'nothing in a folded Boundary: a door must not open it');
-  assert.equal(peekOf(page([at('map', 300, tree)])).landing, 'map', 'a door knows it from what it reads of the file');
 }
 console.log('ok - where a door lands in a page');
 
@@ -240,6 +239,8 @@ asyncTests.push((async () => {
   const store = vault();
   const index = indexOf(store);
   assert.equal((await index.peekOf('RA.forma'))?.title, 'RA');
+  assert.equal(await index.landingIn('RA.forma'), null, 'a mind map has no place to land but its central Node');
+  assert.equal(await index.landingIn('Gone.forma'), null);
   assert.equal(await index.peekOf('Broken.forma'), null, 'a file that cannot be read');
   assert.equal(await index.peekOf('Gone.forma'), null);
   assert.deepEqual(index.doorsToNow('RA.forma', 'raRoot'), [], 'nothing read yet: no doors known');

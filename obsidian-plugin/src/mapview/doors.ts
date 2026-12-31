@@ -240,7 +240,7 @@ export class Doors {
       return;
     }
     const file = await this.whereIs(door.file, door.id, here);
-    const landing = file !== null && doorsIntoPage() ? (await this.d.index().peekOf(file))?.landing : undefined;
+    const landing = file !== null && doorsIntoPage() ? await this.d.index().landingIn(file) : null;
     // Another file was opened meanwhile: this click is old.
     if (this.d.path() !== here || this.d.doc() !== doc) return;
     if (file === null) { this.d.notice(`Forma: cannot find ${fileLabel(door.file)}`); return; }
