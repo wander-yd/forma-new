@@ -879,6 +879,52 @@ await part('quick capture (phone)', async () => {
   await page.close();
 });
 
+// Under the tags of a "#word": a branch to put it under, and a Node that is there already, to open instead of typing it again.
+await part('quick capture finds (phone and desktop)', async () => {
+  for (const phone of [true, false]) {
+    const { page, m } = await open(phone);
+    const settle = () => page.waitForTimeout(400);
+    const panel = () => m(() => map.capturePanel());
+    const rows = () => page.locator('.forma-inline-list .forma-inline-row').evaluateAll((r) => r.map((x) => x.dataset.row.replace(/:(under|open):.*/, ':$1')));
+    const press = async (sel) => {
+      const r = await page.locator(sel).first().boundingBox();
+      if (phone) await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2); else await page.mouse.click(r.x + r.width / 2, r.y + r.height / 2);
+      await settle();
+    };
+
+    await m(() => map.openCapture());
+    await settle();
+    await page.keyboard.type('Walk #b'); await settle();
+    same(await rows(), ['new:b', 'more:under'], 'finds: #b offers the new tag, then branch B to put it under');
+    await press('.forma-inline-more');
+    same([(await panel()).chip, (await panel()).text, (await panel()).tags, await rows()], ['Central › B', 'Walk', [], []], 'finds: a press picks the branch; the word leaves the text, no tag');
+    await press('.forma-capture-buttons button.mod-cta');
+    same(await m(() => map.tree()), 'Central(A(A1,A2),B(Walk)) [note:Shopping/- eggs/- milk]', 'finds: saved under B');
+
+    await m(() => map.openCapture());
+    await settle();
+    await page.keyboard.type('Buy #eggs'); await settle();
+    same(await rows(), ['new:eggs', 'more:open'], 'finds: the words of a note box are found');
+    const box = await page.locator('.forma-inline-more').boundingBox(), win = page.viewportSize();
+    ok(box.x >= 0 && box.y >= 0 && box.x + box.width <= win.width && box.y + box.height <= win.height, `finds: the row is on the screen (${JSON.stringify(box)})`);
+    ok(!phone || box.height >= 44, `finds: a finger's row is 44 px (${box.height})`);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/finds-${phone ? 'phone' : 'desktop'}.png` });
+    await page.keyboard.press('Enter');
+    same([(await panel()).tags, (await panel()).text], [['eggs'], 'Buy'], 'finds: Enter still takes the tag, not what is listed under it');
+    await page.keyboard.type(' #a1'); await settle();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter'); await settle();
+    same((await panel()).open, false, 'finds: the keys reach a row; opening closes the panel');
+    ok((await m(() => map.notices())).includes('Open Map.forma A1'), 'finds: it goes to the Node');
+    same(await m(() => map.tree()), 'Central(A(A1,A2),B(Walk)) [note:Shopping/- eggs/- milk]', 'finds: nothing was added');
+    await m(() => map.openCapture());
+    await settle();
+    same([(await panel()).text, (await panel()).tags], ['Buy', ['eggs']], 'finds: what was typed waits for next time, without the word that found');
+    await m(() => map.closeCapture());
+    await page.close();
+  }
+});
+
 // The same on a desktop: a real mouse picks the priority and saves.
 await part('quick capture priority (desktop)', async () => {
   const { page, m } = await open(false);

@@ -224,6 +224,7 @@ export async function quickCapture(app: App, host: CaptureHost, text = '', when?
   };
   const panel = new CapturePanel(app, {
     otherTags, links: captureLinks(vaultPlatform, index, path),
+    existing: { master: path, entries: () => index.searchEntries(), open: (file, id) => void openAt(app, file, id) },
     items, recent: recentBranches(path), onSave: save, initial: text, key: path, ...(when ? { when } : {}),
     today,
     clock: () => ({ now: now().hour, start: start() }),

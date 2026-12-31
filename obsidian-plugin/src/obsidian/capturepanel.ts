@@ -1,6 +1,6 @@
 // The quick capture panel: the note editor (the same as a note's: bold, lists, to-dos, pictures) with the cursor in
 // it, an @ list of branches above it (whole path, recent first), a # list of tags and the !1 to !3 priority row at the
-// caret (the note editor's own), the picked branch, tags and priority as chips, and a short row of format buttons (@, #, B, •, ☐ and 📷 🖼 📎 for pictures and
+// caret (the note editor's own; under the tags, what the word finds in Forma already, src/capturefound.ts), the picked branch, tags and priority as chips, and a short row of format buttons (@, #, B, •, ☐ and 📷 🖼 📎 for pictures and
 // files). A day or hour typed in words ("tomorrow", "周五", "下午 3 点") is marked and shows as a chip (note/pm/whenmark.ts). Saves through [onSave]; the plugin decides where the text goes (src/obsidian/capture.ts). What the text
 // becomes, and the @ rules, are src/capture.ts. Design: phone-notes.md section 6.
 
@@ -16,6 +16,9 @@ import { docFromText } from '../note/pm/convert';
 import type { Clock, Words } from '../whenwords';
 import { tagColour, tagKey } from '../tags';
 import { tagRows } from '../tagpick';
+import type { MoreRow } from '../tokenpick';
+import { foundFor } from '../capturefound';
+import type { SearchEntry } from '../search/entries';
 import type { Priority } from '../board/priority';
 import type { NoteTokenSurface } from '../note/pm/tokens';
 import { NoteEditor } from '../note/editor';
@@ -42,6 +45,11 @@ export interface CaptureOptions {
   clock?(): Clock;
   /** The tags already used, offered in the # list (asked when it first opens). */
   otherTags?(): Promise<string[]>;
+  /**
+   * What is in Forma already, listed under the tags of a "#word": the Nodes and note boxes of every Forma file (asked
+   * with the tags). [master]: the map captured into. [open] goes to one of them. Left out: nothing is listed.
+   */
+  existing?: { master: string; entries(): Promise<{ path: string; entries: SearchEntry[] }[]>; open(path: string, id: string): void };
   /** The places "[[" lists to link to. */
   links?: LinkSource;
   /** Text to start with (a capture link's text). */
@@ -86,6 +94,8 @@ export class CapturePanel extends Modal {
   private busy = false;
   /** The day words of this editor's first line. */
   private words: WhenWords | null = null;
+  /** The Forma files' Nodes and note boxes, read when a "#" list first opens. */
+  private files: { path: string; entries: SearchEntry[] }[] = [];
   /** The day chip and the repeat line as they are drawn, to draw them only when they change. */
   private said = '';
   /** The time filled in, until it is taken off. */
@@ -118,7 +128,7 @@ export class CapturePanel extends Modal {
     this.list.setAttribute('role', 'listbox');
     const hint = el.appendChild(document.createElement('div'));
     hint.className = 'forma-capture-hint';
-    hint.textContent = 'Type a thought. @ picks a branch (none: Inbox), # adds a tag, !1 to !3 a priority.';
+    hint.textContent = 'Type a thought. @ picks a branch (none: Inbox), # adds a tag or finds what is there, !1 to !3 a priority.';
     ensureNoteStyles(el.ownerDocument);
     this.holder = el.appendChild(document.createElement('div'));
     this.holder.className = 'forma-capture-editor';
@@ -244,11 +254,28 @@ export class CapturePanel extends Modal {
       // "#" alone opens the list too: the box's first line is a title, hardly ever a heading.
       can: { tag: true, priority: true, bare: true },
       rows: (query, others) => tagRows(none, [], others, query),
-      others: () => this.opts.otherTags?.() ?? Promise.resolve([]),
+      others: () => {
+        // What is there already is read beside the tags, which do not wait for it: the open list looks again when it is here.
+        void this.opts.existing?.entries().then((files) => {
+          this.files = files;
+          this.editor?.tokens?.look(false, this.editor.view.composing);
+        }, () => undefined);
+        return this.opts.otherTags?.() ?? Promise.resolve([]);
+      },
+      more: (query) => this.more(query),
       has: (name) => this.tags.some((t) => tagKey(t) === tagKey(name)),
       changed: () => this.drawChip(),
       above: this.contentEl.ownerDocument.defaultView?.matchMedia('(pointer: coarse)').matches ?? false,
     };
+  }
+
+  /** The rows under the tags of a "#word": a branch is picked as with "@", anything else is opened, and the text waits for next time. */
+  private more(query: string): MoreRow[] {
+    const existing = this.opts.existing;
+    if (!existing) return [];
+    return foundFor(query, this.items, this.files, this.recent, existing.master).map((f): MoreRow => f.kind === 'under'
+      ? { key: `under:${f.item.id}`, title: f.item.title, detail: f.item.path, action: 'Put under', run: () => this.pick(f.item) }
+      : { key: `open:${f.id}`, title: f.title, detail: f.detail, action: 'Open', run: () => { this.close(); existing.open(f.path, f.id); } });
   }
 
   private today(): string {
