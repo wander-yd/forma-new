@@ -1,12 +1,12 @@
 // Move to… another page (src/pagesend.ts): the second list (its Inbox first, then its branches), the move itself and the
 // notice's Undo. The other page is written first, so that a move cut off leaves the Nodes in both, never in none. No
 // undo step, as for every move between files (owner, 2026-12-19). Used by Move to… (screen/filing.ts).
-import { findTopic } from '../xmind';
+import { type RawTopic, findTopic } from '../xmind';
 import { fileLabel } from '../door';
 import { pickBranch } from '../mapview/branchpicker';
 import { type BranchItem } from '../branchpick';
 import { INBOX } from '../capture';
-import { type Sent, sendRefusal, takeToSend } from '../pagesend';
+import { type Sent, noteFrames, sendRefusal, takeToSend } from '../pagesend';
 import { savedOf } from '../store/doorfiles';
 import { isConflictCopy } from '../store/saves';
 import { taskOf } from '../board/model';
@@ -76,7 +76,11 @@ async function send(s: SendDeps, here: string, path: string, to: BranchItem, ids
     takeToSend(sheet, ids);
     return ''; // nothing to select: they are on another page
   }, false, true);
-  if (!ok) { await s.doorFiles.unsend(path, got); said('Forma: the Nodes changed meanwhile; nothing was moved'); return; }
+  if (!ok) {
+    said((await s.doorFiles.unsend(path, got)) ? 'Forma: the Nodes changed meanwhile; nothing was moved' : `Forma: the Nodes changed meanwhile and stay here; ${fileLabel(path)} may have them too`);
+    return;
+  }
+  noteFrames(doc.sheets[0], sent);
   s.host.selectedIds = [];
   store.restartUndo();
   s.render();
@@ -89,12 +93,14 @@ async function send(s: SendDeps, here: string, path: string, to: BranchItem, ids
   const undo = async (): Promise<void> => {
     if (!(await s.doorFiles.stillThere(path, got))) { said(`Forma: they were changed on ${fileLabel(path)} since; nothing was undone`); return; }
     // Back here first, then away from there.
-    if (!(await s.doorFiles.sendBack(here, sent))) { said('Forma: their place here is gone; nothing was undone'); return; }
-    await s.doorFiles.unsend(path, got);
-    said('Forma: moved back');
+    const back = await s.doorFiles.sendBack(here, sent);
+    if (back === 'no') { said('Forma: their place here is gone; nothing was undone'); return; }
+    if (back === 'unsaved') { said(`Forma: they are back here but this map could not be saved; ${fileLabel(path)} keeps them too`); return; }
+    said((await s.doorFiles.unsend(path, got)) ? 'Forma: moved back' : `Forma: they are back here; ${fileLabel(path)} could not be saved and may still have them`);
   };
   // (A card pinned to a Sprint of this map leaves its box.)
-  const pinned = sent.topics.some((t) => typeof taskOf(t).sprint === 'string') ? '. Sprint cards among them left the Sprint box' : '';
+  const inSprint = (t: RawTopic): boolean => typeof taskOf(t).sprint === 'string' || Object.values(t.children ?? {}).some((l) => Array.isArray(l) && (l as RawTopic[]).some(inSprint));
+  const pinned = sent.topics.some(inSprint) ? '. Sprint cards among them left the Sprint box' : '';
   const words = `Moved to ${where}${pinned}`;
   if (s.shell.platform.undoNotice) s.shell.platform.undoNotice(words, () => { void undo(); });
   else said(words);

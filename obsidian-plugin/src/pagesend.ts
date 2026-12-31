@@ -1,7 +1,7 @@
 // Move to… another page: the selected Nodes go into a branch of another Forma file, or its Inbox (the owner's capture
 // workflow: sort what was captured into branches of other pages; busy, into their Inbox). What is taken out of one map,
 // how it goes into the other, and how it is put back (the notice's Undo). Only calculates: the files are written by
-// store/doorfiles.ts, and the screen's part is screen/sendpage.ts.
+// store/doorfiles.ts, and the screen's part is mapview/sendpage.ts.
 
 import { type RawSheet, type RawTopic, attached, findTopic } from './xmind';
 import { parentOf, deleteTopics } from './edit';
@@ -16,6 +16,7 @@ import { hasFileKey } from './filekey';
 import { isFreeFrame } from './framekey';
 import { isViewBox } from './viewbox';
 import { belowPage } from './placement';
+import { MOVED_KEY } from './doormove';
 import { fileWith } from './store/fold';
 import { SIDE_KEY } from './sides';
 
@@ -33,8 +34,8 @@ export interface Sent {
   /** Lines from one of them to a Node that stays: they go with the move, and come back with Undo. */
   cut: Json[];
   places: Place[];
-  /** The Boundaries of the Nodes' parents as they were before: removing Nodes changes them. */
-  frames: { parent: string; before: Json[]; after: Json[] | undefined }[];
+  /** The Boundaries of the Nodes' parents before and after: removing Nodes changes them. */
+  frames: { parent: string; before: Json[]; after?: Json[] }[];
 }
 
 /**
@@ -58,9 +59,11 @@ export function sendRefusal(root: RawTopic, ids: readonly string[], path: string
   return null;
 }
 
-/** Takes the Nodes [ids] (as [sendable] gives them) out of [sheet], with the lines among them. */
-export function takeToSend(sheet: RawSheet, ids: readonly string[]): Sent {
+/** Takes the selected Nodes [picked] that would go ([sendable]) out of [sheet], with the lines among them. */
+export function takeToSend(sheet: RawSheet, picked: readonly string[]): Sent {
   const root = sheet.rootTopic;
+  // (A Node picked together with one above it goes inside that one, once.)
+  const ids = sendable(root, picked);
   // Where each stands, in the order the lists have them, before anything is taken out.
   const places: Place[] = ids.map((id) => {
     const at = parentOf(root, id)!;
@@ -76,14 +79,17 @@ export function takeToSend(sheet: RawSheet, ids: readonly string[]): Sent {
   const cut = clone(crossing);
   const gone = new Set<unknown>([...lines, ...crossing]);
   if (gone.size > 0) sheet.relationships = (sheet.relationships as Json[]).filter((r) => !gone.has(r));
-  deleteTopics(root, [...ids]);
-  const frames = parents.flatMap((parent) => {
-    const was = before.get(parent)!;
-    if (was.length === 0) return [];
-    const after = findTopic(root, parent)?.boundaries as Json[] | undefined;
-    return [{ parent, before: was, after: after ? clone(after) : undefined }];
-  });
+  deleteTopics(root, ids);
+  const frames = parents.filter((parent) => before.get(parent)!.length > 0).map((parent) => ({ parent, before: before.get(parent)! }));
   return { topics: places.map((p) => clone(p.topic)), relationships, cut, places, frames };
+}
+
+/** Notes what the Boundaries are once the move is done and [sheet] is settled: Undo puts them back only over that. */
+export function noteFrames(sheet: RawSheet, sent: Sent): void {
+  for (const f of sent.frames) {
+    const now = findTopic(sheet.rootTopic, f.parent)?.boundaries as Json[] | undefined;
+    f.after = now ? clone(now) : undefined;
+  }
 }
 
 /** What [sheet] got: the Nodes as they stand there now, and the Inbox it had to make for them. */
@@ -108,6 +114,7 @@ export function receive(sheet: RawSheet, branch: string | null, sent: Sent): Rec
     delete k.position;
     delete k.growSide;
     delete k[SIDE_KEY];
+    delete k[MOVED_KEY]; // (it was a branch of a door in the map it left, not here)
     return k;
   });
   target.children = { ...target.children, attached: [...attached(target), ...topics] };

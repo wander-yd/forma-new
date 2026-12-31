@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { Files } from './core/files';
 import { newForma, readMap, writeMap } from './forma';
 import { type RawSheet, type RawTopic, attached, detachedOf, findTopic } from './xmind';
-import { giveBack, receive, sendRefusal, sendable, takeToSend } from './pagesend';
+import { giveBack, noteFrames, receive, sendRefusal, sendable, takeToSend } from './pagesend';
 import { DoorFiles } from './store/doorfiles';
 import { MapStores } from './store/registry';
 
@@ -76,6 +76,24 @@ assert.deepEqual(sendable(source().rootTopic, ['root', 'a', 'a1', 'n']), ['a', '
   assert.deepEqual(from, before);
 }
 
+// A Node picked together with one above it goes once, inside it.
+{
+  const from = source(), to = other();
+  const sent = takeToSend(from, ['a1', 'a']);
+  assert.deepEqual(sent.topics.map((t) => t.id), ['a']);
+  receive(to, 'w', sent);
+  assert.equal(JSON.stringify(to).split('"a1"').length - 1, 1, 'a1 once');
+}
+
+// The mark of a branch moved out of a door does not go along: an Undo would take the Nodes for changed ones.
+{
+  const from = source(), to = other();
+  findTopic(from.rootTopic, 'b')!.formaOut = 1;
+  const got = receive(to, 'w', takeToSend(from, ['b']))!;
+  assert.equal(findTopic(to.rootTopic, 'b')!.formaOut, undefined);
+  assert.equal(got.topics[0].formaOut, undefined);
+}
+
 // What cannot go.
 {
   const s = source();
@@ -115,5 +133,23 @@ void (async () => {
   await doorFiles.unsend('Work.forma', got);
   assert.deepEqual(titles(findTopic(there('Todo.forma'), 'inbox')), ['call the bank', 'buy milk', 'book a table']);
   assert.deepEqual(titles(there('Work.forma')), ['Week'], 'the Inbox made for them went too');
+  // Through the map's own edits, which put the Boundaries right after every one: Undo brings the Boundary back whole,
+  // also when every Node in it had gone.
+  for (const ids of [['b'], ['a', 'b']]) {
+    put('Todo.forma', source());
+    put('Work.forma', other());
+    const stores = new MapStores(files, () => {});
+    const open = await stores.openWhole('Todo.forma');
+    open.edit(() => false);
+    // (The map notes the ids the frame is round beside its range.)
+    const frames = (): unknown => (findTopic(open.doc.sheets[0].rootTopic, 'inbox')!.boundaries as { id: string; range: string }[] | undefined)?.map((f) => [f.id, f.range]);
+    let gone: ReturnType<typeof takeToSend>;
+    open.edit((doc) => { gone = takeToSend(doc.sheets[0], ids); return true; });
+    noteFrames(open.doc.sheets[0], gone!);
+    const writer = new DoorFiles({ files, stores, exists: (p) => map.has(p), known: () => [], notice: (m) => told.push(m) });
+    assert.equal(await writer.sendBack('Todo.forma', gone!), 'back');
+    assert.deepEqual(frames(), [['f', '(0,1)']], `the Boundary is round a and b again (${ids.join()})`);
+    stores.release(open);
+  }
   console.log('ok - the other page is written, and Undo takes it out again');
 })();

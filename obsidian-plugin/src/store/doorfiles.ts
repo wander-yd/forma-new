@@ -13,7 +13,7 @@ import { fileLabel } from '../door';
 import { type Branches, addBranches, idsIn, takeByIds } from '../doormove';
 import { type Received, type Sent, giveBack, receive } from '../pagesend';
 import { type BranchItem, branchList } from '../branchpick';
-import { INBOX } from '../capture';
+import { INBOX, inboxOf } from '../capture';
 import { fileWith } from './fold';
 import { DOC_KEY, OPEN_KEY } from '../dockey';
 import { forgetGone, keepAllSpans } from '../spans';
@@ -176,6 +176,10 @@ export class DoorFiles {
       if (store.readOnly) { this.d.notice(`Forma: ${fileLabel(path)} is a read-only copy; nothing was moved`); return null; }
       const have = idsIn([store.doc.sheets[0].rootTopic]);
       if ([...idsIn(sent.topics)].some((x) => have.has(x))) { this.d.notice(`Forma: ${fileLabel(path)} has some of these Nodes already; nothing was moved`); return null; }
+      // Words that are in an .md are not written from here (the list leaves such branches out; the Inbox is checked too).
+      const probe = JSON.parse(JSON.stringify(store.doc.sheets[0].rootTopic)) as RawTopic;
+      const target = branch ?? inboxOf(probe, { x: 0, y: 0 });
+      if (fileWith(probe, target) !== null) { this.d.notice(`Forma: that branch of ${fileLabel(path)} is a Markdown file; pick another one. Nothing was moved`); return null; }
       const failed = store.saver.failures;
       let got: Received | null = null;
       editOther(store, (doc) => { got = receive(doc.sheets[0], branch, sent); return got !== null; });
@@ -198,28 +202,37 @@ export class DoorFiles {
     return this.sameThere(path, { topics: got.topics, relationships: [] });
   }
 
-  /** Takes what [sendInto] put into [path] out again, with the Inbox it made if that is empty then, and waits for the save. */
-  async unsend(path: string, got: Received): Promise<void> {
-    let store: MapStore;
-    try { store = await this.d.stores.open(path); } catch { this.d.notice(`Forma: cannot open ${fileLabel(path)}; the Nodes are there too`); return; }
-    try {
-      editOther(store, (doc) => unreceive(doc, got));
-      await store.idle();
-    } finally {
-      this.d.stores.release(store);
-    }
-  }
-
-  /** Puts what was [sent] back where it stood in the map file [path] and waits until it is written; false when it cannot. */
-  async sendBack(path: string, sent: Sent): Promise<boolean> {
+  /**
+   * Takes what [sendInto] put into [path] out again, with the Inbox it made if that is empty then, and waits for the save.
+   * False when the file may still hold them.
+   */
+  async unsend(path: string, got: Received): Promise<boolean> {
     let store: MapStore;
     try { store = await this.d.stores.open(path); } catch { return false; }
     try {
       if (store.readOnly) return false;
       const failed = store.saver.failures;
-      const done = editOther(store, (doc) => giveBack(doc.sheets[0], sent));
+      editOther(store, (doc) => unreceive(doc, got));
       await store.idle();
-      return done && store.saver.failures <= failed;
+      return store.saver.failures <= failed;
+    } finally {
+      this.d.stores.release(store);
+    }
+  }
+
+  /**
+   * Puts what was [sent] back where it stood in the map file [path] and waits until it is written: 'back'; 'no' when its
+   * place is gone (nothing changed); 'unsaved' when it is back in the map but could not be written.
+   */
+  async sendBack(path: string, sent: Sent): Promise<'back' | 'no' | 'unsaved'> {
+    let store: MapStore;
+    try { store = await this.d.stores.open(path); } catch { return 'no'; }
+    try {
+      if (store.readOnly) return 'no';
+      const failed = store.saver.failures;
+      if (!editOther(store, (doc) => giveBack(doc.sheets[0], sent))) return 'no';
+      await store.idle();
+      return store.saver.failures <= failed ? 'back' : 'unsaved';
     } finally {
       this.d.stores.release(store);
     }

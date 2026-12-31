@@ -110,7 +110,7 @@ export class ScreenFiling {
 
   /**
    * Move to…: a search box of branches (all but what is selected and what is under it); the picked one gets the
-   * selection as its last children, in one undo step, and stays selected. The plugin's "Move selected to…" too. After the branches come the other pages (screen/sendpage.ts).
+   * selection as its last children, in one undo step, and stays selected. The plugin's "Move selected to…" too. After the branches come the other pages (mapview/sendpage.ts).
    */
   moveTo(): void {
     if (!this.s.host.doc) return;
