@@ -257,12 +257,15 @@ export async function doorChecks({ part, open, ok, same }) {
     await m(() => map.pick(['Move to…']));
     await page.locator('small', { hasText: /^Work ›$/ }).click();
     await page.locator('small', { hasText: 'Work › Inbox' }).waitFor();
-    await page.keyboard.press('Enter'); // Inbox is first
-    await settle();
+    same(await page.locator('small').first().textContent(), 'Work › Inbox', 'Inbox is first');
+    await page.locator('small', { hasText: 'Work › Inbox' }).click();
+    // (The move writes the other page, then this one: its message is the last thing.)
+    await page.waitForFunction(() => map.notices().some((t) => t.includes('Moved to Work')));
     same(await m(() => map.kidsOf('root')), before.filter((id) => id !== 'b'), 'B left this map');
     ok((await m(() => map.fileTree('Work.forma'))).includes('Inbox/B'), 'B is in the Inbox of the other page');
     ok((await m(() => map.notices())).some((t) => t.includes('Moved to Work › Inbox')), 'the message says where');
     ok(await m(() => map.noticeButton('Undo')), 'with an Undo');
+    await page.waitForFunction(() => map.notices().some((t) => t.includes('moved back')));
     await settle();
     same(await m(() => map.kidsOf('root')), before, 'Undo: B is back where it was');
     same(await m(() => map.fileTree('Work.forma')), there, 'and the other page is as before, the Inbox gone');
