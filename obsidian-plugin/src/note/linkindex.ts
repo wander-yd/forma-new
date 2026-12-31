@@ -20,7 +20,7 @@ import { isLineId } from './syntax/lineid';
 import { namesOf } from '../store/filename';
 import { SearchEntry, entriesOf } from '../search/entries';
 import { type FileTasks, tasksIn } from '../tasks/read';
-import { DoorPeek, DoorRef, UpStep, doorsIn, peekOf } from '../door';
+import { DoorPeek, DoorRef, UpStep, doorsIn, landingOf, peekOf } from '../door';
 import { docOf } from '../dockey';
 import { docHolders } from '../store/fold';
 import { RETRY } from '../store/mdfile';
@@ -208,7 +208,7 @@ const UNREAD = '?';
 
 interface Cached {
   version: string; places: LinkPlace[] | null; refs: LinkRef[]; old: string[]; entries?: SearchEntry[] | null; tasks?: FileTasks | null;
-  peek: DoorPeek | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null; docs: string[]; names: string[];
+  peek: DoorPeek | null; landing?: string | null; doors: { id: string; door: DoorRef }[]; info: PageInfo | null; docs: string[]; names: string[];
 }
 
 /** What is made of a file only when it is asked for, from one more read of it. */
@@ -311,7 +311,7 @@ export class FormaIndex {
         version = this.withNotes(own, docs); // as it is before the texts are read: one that changes meanwhile is read again
         if (!(await this.unfold(doc.sheets))) version = UNREAD;
         c = {
-          version, refs, peek: peekOf(root), doors: doorsIn(root), info: pageInfoOf(root), docs, names: named, places: placesIn(root),
+          version, refs, peek: peekOf(root), landing: landingOf(root), doors: doorsIn(root), info: pageInfoOf(root), docs, names: named, places: placesIn(root),
           // A copy, or a file renamed and not saved since, carries names that are not its own: none are trusted.
           old: names[0] === baseName(path) ? names.slice(1) : [],
         };
@@ -444,6 +444,12 @@ export class FormaIndex {
     const f = this.src.files().find((x) => x.path === path);
     if (!f) { this.cache.delete(path); return null; }
     return (await this.load(f, null)).peek;
+  }
+
+  /** The Node a door selects in the page at [path] (door.ts landingOf); null for a mind map and a file that cannot be read. */
+  async landingIn(path: string): Promise<string | null> {
+    const f = this.src.files().find((x) => x.path === path);
+    return f ? (await this.load(f, null)).landing ?? null : null;
   }
 
   /**

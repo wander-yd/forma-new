@@ -43,6 +43,7 @@ import { MovedTabs } from './src/obsidian/movedtabs';
 import { MOVE_WINDOW_MS, OutsideMoves } from './src/store/outsidemoves';
 import { followCapture, parsePrefs } from './src/prefs';
 import { setLinkTitles } from './src/linktitle';
+import { setDoorsIntoPage } from './src/door';
 import { oldRootTitle, rootTitle } from './src/store/rootname';
 import { SearchCopies } from './src/search/copies';
 import { obsidianCopyHost } from './src/obsidian/searchcopy';
@@ -79,6 +80,8 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
   searchCopy = false;
   /** A pasted web address takes the page's title (src/linktitle.ts). */
   linkTitles = true;
+  /** A trial: a door to a page selects its first Node (src/door.ts). */
+  doorsIntoPage = false;
   /** Keys in Forma as saved: a command's own key, or null when cleared (src/formakeys.ts). */
   formaKeys: SavedKeys = {};
   /** Those keys at work: every Forma tab registers them, the settings change them. */
@@ -280,6 +283,11 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     await this.store({ linkTitles: on });
   }
 
+  async saveDoorsIntoPage(on: boolean): Promise<void> {
+    this.doorsIntoPage = on;
+    await this.store({ doorsIntoPage: on });
+  }
+
   /** Extra space past a page's last item: kept on this device (Obsidian's per-vault local storage), not in data.json or a file. */
   get pagePad(): PagePad {
     const app = this.app as { loadLocalStorage?: (key: string) => unknown };
@@ -446,6 +454,7 @@ export default class FormaPlugin extends Plugin implements PlannerHost, Settings
     this.registerExtensions(MAP_EXTENSIONS, VIEW_TYPE);
     setMasterMap(() => this.captureMap);
     setLinkTitles(() => this.linkTitles);
+    setDoorsIntoPage(() => this.doorsIntoPage);
     // After the vault index is ready: a link that starts Obsidian must not think the master map is missing.
     const capture = (text = '', when?: When): void => this.app.workspace.onLayoutReady(() => void quickCapture(this.app, this, text, when));
     // The tab there is one of: the one that is open, else a new one.

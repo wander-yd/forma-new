@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import type { RawTopic } from './xmind';
 import { findTopic } from './xmind';
 import {
-  DOOR_KEY, canBeDoor, clearDoor, doorLink, doorOf, doorTitle, doorsIn, fileLabel, followTitle, followedTitle, lookOf, peekOf, peekText, setDoor, wayUp,
+  DOOR_KEY, canBeDoor, clearDoor, doorLink, doorOf, doorTitle, doorsIn, fileLabel, followTitle, followedTitle, landingOf, lookOf, peekOf, peekText, setDoor, wayUp,
 } from './door';
 import { DOOR_MARK, NOTE_MARK, layoutTree } from './layout';
 import { doorLabel, doorRect, onDoor, onDoorTouch } from './space/doormark';
@@ -33,6 +33,23 @@ import type { BranchItem } from './branchpick';
   }
 }
 console.log('ok - what a door keeps');
+
+// Where a door lands in a page with the trial setting on: not on the title.
+{
+  const page = (detached: RawTopic[], attachedNodes: RawTopic[] = []): RawTopic => ({
+    id: 'p', title: 'RA', formaPage: { created: '' }, children: { attached: attachedNodes, detached },
+  });
+  const at = (id: string, y: number, more: Partial<RawTopic> = {}): RawTopic => ({ id, title: id, position: { x: 0, y }, ...more });
+  const tree = { children: { attached: [{ id: 'kid', title: 'kid' }] } };
+  assert.equal(landingOf({ id: 'm', title: 'Map', children: { attached: [{ id: 'a', title: 'a' }] } }), null, 'a mind map: its central Node');
+  assert.equal(landingOf(page([])), null, 'an empty page: the title');
+  assert.equal(landingOf(page([at('lone', 100), at('map', 300, tree)])), 'map', 'the first mind map');
+  assert.equal(landingOf(page([at('low', 300), at('high', 100)])), 'high', 'else the first Node in reading order');
+  assert.equal(landingOf(page([at('frame', 50, { formaFrame: { width: 100, height: 100 } }), at('lone', 100)])), 'lone', 'never a frame');
+  const folded = at('box', 0, { formaFrame: { width: 600, height: 400, folded: ['inside'] } });
+  assert.equal(landingOf(page([folded, at('inside', 100, tree), at('seen', 900)])), 'seen', 'nothing in a folded Boundary: a door must not open it');
+}
+console.log('ok - where a door lands in a page');
 
 // The doors of a sheet, attached and floating, in drawing order; the central Node is never one.
 const academic = (): RawTopic => ({
@@ -222,6 +239,8 @@ asyncTests.push((async () => {
   const store = vault();
   const index = indexOf(store);
   assert.equal((await index.peekOf('RA.forma'))?.title, 'RA');
+  assert.equal(await index.landingIn('RA.forma'), null, 'a mind map has no place to land but its central Node');
+  assert.equal(await index.landingIn('Gone.forma'), null);
   assert.equal(await index.peekOf('Broken.forma'), null, 'a file that cannot be read');
   assert.equal(await index.peekOf('Gone.forma'), null);
   assert.deepEqual(index.doorsToNow('RA.forma', 'raRoot'), [], 'nothing read yet: no doors known');

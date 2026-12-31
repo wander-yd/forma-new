@@ -18,8 +18,30 @@ import { DOOR_KEY, type DoorRef, ENDS_KEY, doorOf } from './doorkey';
 import { docOf } from './dockey';
 import { isViewFrame } from './viewkey';
 import { isFreeFrame } from './framekey';
+import { foldedAway } from './frame';
+import { isPage } from './page';
+import { floatKind, floatingInOrder } from './floating';
 
 export { DOOR_KEY, type DoorRef, doorOf };
+
+let intoPage = (): boolean => false;
+/** The setting "Doors open inside the page" (a trial, off until turned on): the app says how it stands. */
+export function setDoorsIntoPage(on: () => boolean): void { intoPage = on; }
+export const doorsIntoPage = (): boolean => intoPage();
+
+/**
+ * The Node a door selects in a page instead of its title: the first mind map on it (a Node with branches), else its first
+ * Node, else its first note box or board; in reading order. null for a mind map (its central Node is the place) and for a
+ * page with none of these.
+ */
+export function landingOf(root: RawTopic): string | null {
+  if (!isPage(root)) return null;
+  const hidden = foldedAway(root); // (selecting something in a folded Boundary would open it: a change to the file)
+  const floats = floatingInOrder(root).filter((t) => !hidden.has(t.id) && ['node', 'note', 'board'].includes(floatKind(t)));
+  const all = [...attached(root), ...floats];
+  const nodes = [...attached(root), ...floats.filter((t) => floatKind(t) === 'node')];
+  return (nodes.find((t) => attached(t).length > 0) ?? nodes[0] ?? all[0])?.id ?? null;
+}
 
 /** Makes Node [t] a door to [ref] (its own children, if any, stay where they are). */
 export function setDoor(t: RawTopic, ref: DoorRef): void {

@@ -21,7 +21,7 @@ import { newFormaPage, readMap, writeMap } from '../forma';
 import { fileNameFor } from '../store/filename';
 import { taskOf } from '../board/model';
 import {
-  DoorLook, DoorPeek, UpStep, canBeDoor, clearDoor, doorLink, doorOf, doorTitle, doorsIn, fileLabel, followTitle, plainLine, lookOf, peekOf, setDoor, wayUp,
+  DoorLook, DoorPeek, UpStep, canBeDoor, clearDoor, doorLink, doorOf, doorsIntoPage, doorTitle, doorsIn, fileLabel, followTitle, plainLine, lookOf, peekOf, setDoor, wayUp,
 } from '../door';
 import { nameWords } from '../store/rootname';
 import {
@@ -225,7 +225,10 @@ export class Doors {
     });
   }
 
-  /** Opens the file door [id] leads to, in this tab (a moved file is found by its central Node's id first, and the door mended). */
+  /**
+   * Opens the file door [id] leads to, in this tab (a moved file is found by its central Node's id first, and the door
+   * mended), at its central Node; with the trial setting on, a page at its first Node (door.ts landingOf).
+   */
   async open(id: string): Promise<void> {
     const doc = this.d.doc(), here = this.d.path();
     const t = doc ? findTopic(doc.sheets[0].rootTopic, id) : null;
@@ -237,6 +240,7 @@ export class Doors {
       return;
     }
     const file = await this.whereIs(door.file, door.id, here);
+    const landing = file !== null && doorsIntoPage() ? await this.d.index().landingIn(file) : null;
     // Another file was opened meanwhile: this click is old.
     if (this.d.path() !== here || this.d.doc() !== doc) return;
     if (file === null) { this.d.notice(`Forma: cannot find ${fileLabel(door.file)}`); return; }
@@ -247,7 +251,7 @@ export class Doors {
     // This tab comes down by this door: the way up so far (as shown), then this file (named as it is now in the path).
     this.peeks.set(here, peekOf(doc.sheets[0].rootTopic));
     this.pending = { path: file, came: [...this.way, { path: here, door: id }] };
-    this.d.open(file, door.id);
+    this.d.open(file, landing ?? door.id);
   }
 
   /** Goes up one file ([steps] from the open one, 1: the file with the door to it). Several doors to it and none come by: a list to pick from. */

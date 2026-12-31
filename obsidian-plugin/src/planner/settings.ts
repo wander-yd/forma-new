@@ -33,6 +33,9 @@ export interface SettingsHost extends Pick<PlannerHost, 'plannerSplit' | 'planne
   /** Pasted web addresses take the page's title. */
   linkTitles: boolean;
   saveLinkTitles(on: boolean): Promise<void>;
+  /** A trial: a door to a page selects its first Node. */
+  doorsIntoPage: boolean;
+  saveDoorsIntoPage(on: boolean): Promise<void>;
   /** Extra space past a page's last item (this device only), and saving it. */
   pagePad: PagePad;
   savePagePad(pad: PagePad): void;
@@ -189,6 +192,10 @@ export class PlannerSettings extends PluginSettingTab {
     this.shareRows = drawShareSettings(el, { Setting, dialogs: plainDialogs(el.ownerDocument), notice: (message, ms) => { new Notice(message, ms); } }, p.sharing);
     this.calendarRows?.stop();
     this.calendarRows = drawCalendarSettings(el, { Setting, dialogs: plainDialogs(el.ownerDocument) }, p.calendars, this.calendarView);
+    new Setting(el).setName('Trials').setHeading();
+    new Setting(el).setName('Doors open inside the page')
+      .setDesc('Following a door to a page selects the first mind map on it (else its first Node or note box) and brings it into view, instead of the page title. A mind map opens at its central Node as before. Off: as before.')
+      .addToggle((t) => t.setValue(p.doorsIntoPage).onChange(async (v) => { await p.saveDoorsIntoPage(v); }));
     new Setting(el).setName('Daywheel').setHeading();
 
     new Setting(el).setName('Rules').setClass('pl-rules')
