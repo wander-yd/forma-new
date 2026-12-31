@@ -252,3 +252,44 @@ const all = (t: RawTopic): unknown => {
 }
 
 console.log('a Node or board as an .md ok');
+
+// A Node whose note the file cannot hold (it has a list) keeps what it remembers for that note's lines: a note box
+// that was turned into a map and back, then hung under a branch. It stays with the note, in the .forma.
+{
+  const kept = { v: 1, shown: 'backlog', lines: [
+    { n: 0, h: 'self', id: 'x' },
+    { n: 3, h: 'first', id: 'r1', title: 'first', more: { labels: ['refactor'] } },
+    { n: 4, h: 'second', id: 'r2', title: 'second', more: { markers: [{ markerId: 'priority-1' }] } },
+  ] };
+  for (const note of ['words\n\n1. first\n2. second', '']) { // (also when the note was emptied since)
+    const x = node('x', [], { formaKeep: clone(kept), ...(note ? { notes: { plain: { content: note } } } : {}) });
+    const s = sheetOf(node('P', [node('m', [x, node('y')])]));
+    const made = make(s, 'P');
+    assert.equal(made.text, '- m\n\t- x\n\t- y\n');
+    assert.deepEqual(at(s, 'x').formaKeep, kept);
+    assert.equal(at(s, 'P').formaKeep, undefined);
+    const after = again(s);
+    assert.deepEqual([at(after, 'x').formaKeep, noteOf(at(after, 'x'))], [kept, note]);
+  }
+}
+// Nodes made from a numbered list before Forma showed numbers (no formaNumbers on their parent) can be turned into a
+// file, and go on showing no numbers.
+{
+  const s = sheetOf({ id: 'n', title: '', formaNote: true });
+  setNoteText(at(s, 'n'), 'Plan\n\n- a\n\t1. one\n\t2. two\n- b');
+  turnIntoMap(s, 'n');
+  const all = (t: RawTopic): RawTopic[] => [t, ...attached(t).flatMap(all)];
+  const top = attached(s.rootTopic).concat(detachedOf(s.rootTopic))[0];
+  for (const x of all(top)) delete x.formaNumbers;
+  const a = all(top).find((x) => x.title === 'a')!;
+  make(s, top.id);
+  const shown = (sheet: RawSheet): unknown => at(sheet, a.id).formaNumbers;
+  assert.deepEqual([shown(s), shown(again(s))], [false, false]);
+}
+// Ones that were numbered somewhere else and were moved here have no such lines any more: a plain list, as before.
+{
+  const moved = (id: string, n: number): RawTopic => node(id, [], { formaSrc: { n, up: 7, k: n, line: `${n}. ${id}`, title: id, indent: '', head: `${n}. `, style: 'num', mark: '1', ord: n } });
+  const s = sheetOf(node('Q', [moved('one', 1), moved('two', 2), node('new')]));
+  assert.equal(make(s, 'Q').text, '- one\n- two\n- new\n');
+  assert.equal(at(s, 'Q').formaNumbers, undefined);
+}
