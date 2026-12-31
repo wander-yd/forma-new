@@ -19,6 +19,7 @@ import { LookMemory } from '../src/space/lookmemory';
 import { localStore } from '../src/obsidian/localstore';
 import { FileView, Menu, MenuItem, Scope, Setting, TFile, WorkspaceLeaf, Vault, deleteAnswer, deletePrompts, menus, noticeButtons, notices, openModals, requestUrl, web } from './fake-obsidian';
 import { setLinkTitles } from '../src/linktitle';
+import { setDoorsIntoPage } from '../src/door';
 import type { Command, ViewHost } from '../src/viewhost';
 import { XmindView } from '../src/view';
 import { MapScreen } from '../src/mapscreen';
@@ -1398,6 +1399,7 @@ const map = {
   webRelease(): void { web.hold = false; for (const ok of web.waiting.splice(0)) ok(); },
   webAsked: (): string[] => [...web.asked],
   linkTitles(on: boolean): void { setLinkTitles(() => on); },
+  doorsIntoPage(on: boolean): void { setDoorsIntoPage(() => on); },
   setClipboard(t: string): void { clip = t; clipHtml = ''; clipImage = null; clipFiles = []; writtenImage = null; },
   /** The picture Forma put on the clipboard with its text (base64 of a PNG, size and type), or null. */
   copiedImage: (): { type: string; bytes: number } | null => (writtenImage ? { type: writtenImage.type, bytes: writtenImage.bytes.length } : null),

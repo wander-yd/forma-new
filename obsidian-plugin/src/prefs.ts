@@ -19,6 +19,8 @@ export interface Prefs {
   searchCopy: boolean;
   /** A pasted web address takes the page's title (src/linktitle.ts): Forma asks that site. */
   linkTitles: boolean;
+  /** A trial: a door to a page selects the page's first Node, not its title (src/door.ts landingOf). Off until the setting turns it on. */
+  doorsIntoPage: boolean;
   /** Keys in Forma: a command's own key, or null when cleared (src/formakeys.ts). Not listed: its default. */
   formaKeys: SavedKeys;
   plannerMode: Mode;
@@ -47,6 +49,7 @@ export function parsePrefs(data: Record<string, unknown> | null | undefined): Pr
     fileFollowsRoot: d.fileFollowsRoot !== false, // on until the setting turns it off
     searchCopy: d.searchCopy === true, // off until the setting turns it on
     linkTitles: d.linkTitles !== false, // on until the setting turns it off
+    doorsIntoPage: d.doorsIntoPage === true,
     formaKeys: parseKeys(d.formaKeys),
     plannerMode: d.plannerMode === 'dual' ? 'dual' : 'single',
     plannerSplit: d.plannerSplit === 'sunnight' ? 'sunnight' : 'ampm',

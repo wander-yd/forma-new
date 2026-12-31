@@ -109,6 +109,28 @@ export async function doorChecks({ part, open, ok, same }) {
     await page.close();
   });
 
+  await part('doors: the trial setting opens a page at its first mind map (desktop)', async () => {
+    const { page, m } = await open(false);
+    const settle = () => page.waitForTimeout(450);
+    await m(() => map.putPage('Page.forma', 'Page', [{ id: 'lone', x: 0, y: 100 }, { id: 'tree', x: 0, y: 1600, kids: [{ id: 'leaf' }] }]));
+    await m(() => map.makeDoor('b', 'Page.forma', 'page-Page.forma'));
+    await settle(); await settle();
+    const go = async (on) => {
+      await m((v) => map.doorsIntoPage(v), on);
+      await m(() => map.openPath('Map.forma')); await settle();
+      const mark = await m(() => map.doorMark('b'));
+      await page.mouse.click(mark.x, mark.y); await settle();
+      return (await m(() => map.openedFiles())).at(-1).sub;
+    };
+    same(await go(false), '#^page-Page.forma', 'off: the title, as before');
+    same(await go(true), '#^tree', 'on: the first mind map');
+    same(await m(() => map.selectedIds()), ['tree'], 'it is selected');
+    const at = await m(() => { const r = document.querySelector('g[data-id="tree"]')?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; });
+    const size = page.viewportSize();
+    ok(at && at.x > 0 && at.x < size.width && at.y > 0 && at.y < size.height, `and in view, though far down the page (${JSON.stringify(at)})`);
+    await page.close();
+  });
+
   await part('doors: a lost file, found again by its central Node (desktop)', async () => {
     const { page, m } = await open(false);
     const settle = () => page.waitForTimeout(450);
