@@ -153,6 +153,10 @@ export class ScreenBars {
           const size = this.s.viewSize();
           if (size) this.s.editing.newNoteAt({ x: size.w / 2, y: Math.max(120, size.h / 3) });
         },
+        newNode: () => {
+          const size = this.s.viewSize();
+          if (size) this.s.editing.newNodeAt({ x: size.w / 2, y: Math.max(120, size.h / 3) });
+        },
         more: (x, y, shown) => this.s.menus.ofSelection(x, y, shown),
       });
       register(() => this.topBar?.destroy());

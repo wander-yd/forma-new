@@ -44,6 +44,8 @@ export interface TopBarDeps {
   context(): ContextItem[];
   /** New note: an empty note box in the middle of the view, typed in at once. */
   newNote(): void;
+  /** New Node: a floating Node in the middle of the view, typed in at once. */
+  newNode(): void;
   /** More: what of the selection's right-click menu the buttons [shown] do not have, its top-left corner at [x], [y]. */
   more(x: number, y: number, shown: readonly ContextItem[]): void;
 }
@@ -698,6 +700,7 @@ export class TopBar {
     if (item.entries) { this.toggleMenu(btn, () => this.openEntries(this.ctxItems.find((i) => i.id === id)?.entries ?? [])); return; }
     this.closeMenu();
     if (id === 'new-note') this.deps.newNote();
+    else if (id === 'new-node') this.deps.newNode();
     else if (id === 'more') { const r = btn.getBoundingClientRect(); this.deps.more(r.left, r.bottom + 2, this.ctxItems); }
     else if (item.cmd) this.host.view.send(item.cmd);
     this.update();

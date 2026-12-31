@@ -308,7 +308,7 @@ export async function topBarChecks({ part, open, ok, same }) {
     const press = async (id) => { const b = await page.locator(`.fn-top [data-top="ctx-${id}"]`).boundingBox(); if (!b) throw new Error(`no button ${id}`); await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await settle(); };
     const items = () => page.locator('.fn-top-menu:visible .fn-top-item').allTextContents();
     await m(() => map.select([])); await settle();
-    same(JSON.stringify(await shown()), JSON.stringify(['new-note', 'paste']), 'nothing selected: New note and Paste');
+    same(JSON.stringify(await shown()), JSON.stringify(['new-note', 'new-node', 'paste']), 'nothing selected: New note, New Node and Paste');
     same(await page.locator('.fn-top [data-top="bold"]').isVisible(), false, 'the format buttons are not shown then');
     const height = (await bar(page).boundingBox()).height;
 

@@ -78,6 +78,14 @@ export class InlineList<T> {
     this.mark();
   }
 
+  /** The keys go to the first row that [match] takes; they stay where they are when none does. */
+  choose(match: (item: T) => boolean): void {
+    const i = this.rows.findIndex(match);
+    if (!this.el || i < 0) return;
+    this.at = i;
+    this.mark();
+  }
+
   hide(): void {
     this.el?.remove();
     this.el = null;

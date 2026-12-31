@@ -36,7 +36,7 @@ import {
   ARROW_HEAD, CONNECTOR_TEXT, OTHER_END, REMOVE_CONNECTOR, RESET_SHAPE, arrowItems, connectItem,
   ADD_CHILD, ADD_LINK, ADD_NOTE, ADD_SIBLING, ADD_SUBTASK, ADD_VIEW_HEAD, BACK_TO_TOP, BOUNDARY, BRANCH_HEAD, COPY, COPY_LINK, COPY_OUTLINE, CUT, DELETE, DUPLICATE, EDIT, MORE_HEAD, MOVE_TO,
   FIT, PASTE, PRIORITY_HEAD, RECENTRE, REMOVE_BOUNDARY, REMOVE_VIEW, RENAME, RENAME_BOUNDARY, STATUS_HEAD, SUMMARY, TAGS, WHEN_PICK, addViewItem, bringBackItem, findFileItem, intoNoteItem, kanbanItem, keyed, makeDoorItem,
-  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_ALL, FIT_BOUNDARY, NEW_FLOWCHART, NEW_NOTE, SEARCH, colourItems, foldBoundaryItem, SHARE, pitchItem,
+  chooseNoteItem, fileBackItem, ganttItem, ganttToMapItem, makeFileItem, mindMapItem, moveOutItem, multiSelectItem, openDoorItem, openInMapItem, openNoteItem, propertiesItem, removeDoorItem, BOUNDARY_HERE, COLOUR_HEAD, FIT_ALL, FIT_BOUNDARY, NEW_FLOWCHART, NEW_NOTE, NEW_NODE, SEARCH, colourItems, foldBoundaryItem, SHARE, pitchItem,
 } from '../menuitems';
 
 /**
@@ -205,7 +205,7 @@ export function barMore(entries: MenuEntry[], shown: readonly ContextItem[]): Me
 }
 
 /**
- * The top bar's buttons while no text is typed (owner choice 5, 2026-12-16): nothing selected, New note and Paste; else what
+ * The top bar's buttons while no text is typed (owner choice 5, 2026-12-16): nothing selected, New note, New Node and Paste; else what
  * the selection can do, from the same lists as the right-click menu. [focused]: the Node whose branch alone is shown;
  * [isBox]: is that id drawn as a box, such as a Sprint box (no Node: only the box's own buttons, [boxButtons]); [freeFile]:
  * is it a free picture or file (it takes no sibling and no child, as Enter and Tab do not); [noText]: is it a row of a
@@ -222,6 +222,7 @@ export function contextItems(root: RawTopic, boxes: Box[], selectedIds: string[]
   if (selectedIds.length === 0) {
     return [
       { id: 'new-note', group: 'new', label: NEW_NOTE.title, icon: NEW_NOTE.icon! },
+      { id: 'new-node', group: 'new', label: NEW_NODE.title, icon: NEW_NODE.icon! },
       button('paste', 'new', PASTE),
     ];
   }
@@ -422,7 +423,7 @@ export function ganttRowMenu(root: RawTopic, selectedIds: string[], sprints: Spr
 }
 
 /**
- * Desktop right-click on empty space: a new note or a paste there; search and the whole map. On the master map ([boxes]): New Sprint here… (while fewer than two
+ * Desktop right-click on empty space: a new note, a new Node or a paste there; search and the whole map. On the master map ([boxes]): New Sprint here… (while fewer than two
  * Sprints are open), Show Sprint ▸ with the Sprints that have no box, to put one there, and Daywheel here.
  */
 /** [turn]: the space can be turned into a page (a mind map), or back into a mind map (a page made from one): src/centre.ts. [share]: it can be shared by a link. [flowchart]: one can be made by clicking here. [pitch]: it can be shown full screen, part by part. */
@@ -435,6 +436,7 @@ export function blankMenu(boxes: { canNew: boolean; without: Sprint[]; daywheel?
   if (boxes?.daywheel) here.push({ title: 'Daywheel here', icon: 'clock', cmd: { do: 'daywheel-new' } });
   return [
     NEW_NOTE,
+    NEW_NODE,
     ...(flowchart ? [NEW_FLOWCHART] : []),
     ...here,
     '-',
