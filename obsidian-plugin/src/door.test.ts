@@ -46,6 +46,8 @@ console.log('ok - what a door keeps');
   assert.equal(landingOf(page([at('lone', 100), at('map', 300, tree)])), 'map', 'the first mind map');
   assert.equal(landingOf(page([at('low', 300), at('high', 100)])), 'high', 'else the first Node in reading order');
   assert.equal(landingOf(page([at('frame', 50, { formaFrame: { width: 100, height: 100 } }), at('lone', 100)])), 'lone', 'never a frame');
+  const folded = at('box', 0, { formaFrame: { width: 600, height: 400, folded: ['inside'] } });
+  assert.equal(landingOf(page([folded, at('inside', 100, tree), at('seen', 900)])), 'seen', 'nothing in a folded Boundary: a door must not open it');
   assert.equal(peekOf(page([at('map', 300, tree)])).landing, 'map', 'a door knows it from what it reads of the file');
 }
 console.log('ok - where a door lands in a page');

@@ -18,6 +18,7 @@ import { DOOR_KEY, type DoorRef, ENDS_KEY, doorOf } from './doorkey';
 import { docOf } from './dockey';
 import { isViewFrame } from './viewkey';
 import { isFreeFrame } from './framekey';
+import { foldedAway } from './frame';
 import { isPage } from './page';
 import { floatKind, floatingInOrder } from './floating';
 
@@ -35,7 +36,8 @@ export const doorsIntoPage = (): boolean => intoPage();
  */
 export function landingOf(root: RawTopic): string | null {
   if (!isPage(root)) return null;
-  const floats = floatingInOrder(root).filter((t) => ['node', 'note', 'board'].includes(floatKind(t)));
+  const hidden = foldedAway(root); // (selecting something in a folded Boundary would open it: a change to the file)
+  const floats = floatingInOrder(root).filter((t) => !hidden.has(t.id) && ['node', 'note', 'board'].includes(floatKind(t)));
   const all = [...attached(root), ...floats];
   const nodes = [...attached(root), ...floats.filter((t) => floatKind(t) === 'node')];
   return (nodes.find((t) => attached(t).length > 0) ?? nodes[0] ?? all[0])?.id ?? null;
